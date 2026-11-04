@@ -7,7 +7,7 @@ defaults:
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits:   { cpu: 500m, memory: 256Mi }
-
+# lave ny cluster af en bidder ved at tilføjer en ny bidder til denne yaml file.
 bidders:
   - name: aggressive
     env:
@@ -21,9 +21,3 @@ bidders:
     env:
       STRATEGY: cautious
       MAX_BUDGET: 800
-
-  - name: sniper
-    replicas: 2
-    env:
-      STRATEGY: sniper
-      MAX_BUDGET: 3000
