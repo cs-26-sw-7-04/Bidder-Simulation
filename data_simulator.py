@@ -1,33 +1,93 @@
-import UTCDateTime
-import pandas as pd
+import csv
+from datetime import datetime, timedelta, timezone
+
+TIMESTAMP_COLUMN = "timestamp_utc"
 
 
+def parse_utc(value: str) -> datetime:
+    # Parses ISO 8601 timestamps such as 2022-05-01T07:00:00Z; naive values are assumed to be UTC
+    ts = datetime.fromisoformat(value)
+    return ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
 
-def data_simulator_start(dataset: str, auction_ip: str, simulation_speed: float, simulation_start_point: UTCDateTime) -> None:
+
+def _convert(row: dict) -> dict:
+    # Timestamps become datetimes, empty cells None, and numeric cells floats
+    data = {}
+    for column, value in row.items():
+        if column == TIMESTAMP_COLUMN:
+            data[column] = parse_utc(value)
+        elif value == "":
+            data[column] = None
+        else:
+            try:
+                data[column] = float(value)
+            except ValueError:
+                data[column] = value
+    return data
+
+
+class CsvTimeSeries:
+    """Streams a time-sorted CSV row by row, so the file is never loaded into memory.
+
+    Simulation time only moves forward, so this is a forward-only cursor holding three rows:
+    the last row at or before the previous lookup time, the row after it, and the one after that.
+    """
+
+    def __init__(self, path: str):
+        self.path = path
+        self._open()
+
+    def _open(self) -> None:
+        self.file = open(self.path, newline="")
+        self.rows = map(_convert, csv.DictReader(self.file))
+        self.prev = None
+        self.next = next(self.rows, None)
+        self.after = next(self.rows, None)
+
+    def close(self) -> None:
+        self.file.close()
+
+    def first_timestamp(self) -> datetime:
+        with open(self.path, newline="") as f:
+            return parse_utc(next(csv.DictReader(f))[TIMESTAMP_COLUMN])
+
+    def row_after_closest(self, t: datetime) -> dict | None:
+        """Finds the row closest to t and returns the row after it."""
+        if self.prev is not None and t < self.prev[TIMESTAMP_COLUMN]:
+            # Time went backwards, so start over from the top of the file
+            self.close()
+            self._open()
+        while self.next is not None and self.next[TIMESTAMP_COLUMN] <= t:
+            self.prev, self.next, self.after = self.next, self.after, next(self.rows, None)
+
+        if self.next is None:
+            return None  # t is past the end of the dataset
+        if self.prev is not None and t - self.prev[TIMESTAMP_COLUMN] <= self.next[TIMESTAMP_COLUMN] - t:
+            return self.next
+        return self.after
+
+
+def data_simulator_start(dataset: str, auction_ip: str, simulation_speed: float, simulation_start_point: datetime | None, compute_power: int, compute_max_power: int) -> None:
     print("Running data simulation...")
 
-    csv_file = f"data/processed_data/{dataset}.csv"
-    df = pd.read_csv(csv_file)
+    csv_file = f"data/processed/{dataset}_power_1min.csv"
+    series = CsvTimeSeries(csv_file)
 
-
-    internal_time = UTCDateTime.now()
-    lastrow = 0
+    if simulation_start_point:
+        internal_time = simulation_start_point
+    else:
+        #Grab time from first row of the dataset
+        internal_time = series.first_timestamp()
 
     while True:
         # Time should be updated based on the simulation speed and the time elapsed since the last iteration
-        internal_time += UTCDateTime.timedelta(seconds=1 * simulation_speed)
+        internal_time += timedelta(seconds=1 * simulation_speed)
 
         print(f"Current simulation time: {internal_time}")
         # States:
         # No computation running, poll auction house for current bundle
         print("Polling auction house for current bundle...")
-        data_object = get_current_data(internal_time, dataset, lastrow, df)
-
-        
-
-
-
-
+        data_object = get_current_data(internal_time, dataset, series)
 
 
         # Get auctions that havent been bid on previsouly
@@ -109,40 +169,12 @@ def wait_for_auction_results(auction_ip: str) -> dict:
 
 
 
-def get_current_data(internal_time: UTCDateTime, dataset: str, lastrow: int, df: pd.DataFrame) -> dict:
+def get_current_data(internal_time: datetime, dataset: str, series: CsvTimeSeries) -> dict | None:
     # Placeholder for API call to get current data
     print(f"Getting current data for {internal_time} and dataset {dataset}...")
 
-    # Data is found in data/processed_data/{dataset}.csv, with columns: timestamp, power_generation, power_consumption, compute_consumption, grid_price, compute
+    # Data is found in data/processed/{dataset}_power_1min.csv, sorted by timestamp_utc
     # Simulation will use 1 min datasets
-    # Read from CSV file
 
-    csv_file = f"data/processed_data/{dataset}.csv"
-
-
-
-    # If lastrow is 0, use binary search to find the timestamp that is closest to the internal_time, and return the row after it
-    # Then return the data in a dictionary format
-    if (lastrow == 0):
-        # Convert timestamp column to datetime
-        df["timestamp"] = pd.to_datetime(df["timestamp"])
-        # Find the row that is closest to the internal_time
-        closest_row = df.iloc[(df["timestamp"] - internal_time).abs().argsort()[:1]]
-        # Get the index of the closest row
-        closest_row_index = closest_row.index[0]    
-        # Get the row after the closest row
-        data = df.iloc[closest_row_index + 1].to_dict()
-
-        # Return the data
-        return data
-    else:
-        df["timestamp"] = pd.to_datetime(df["timestamp"])
-        # Find the row that is closest to the internal_time
-        closest_row = df.iloc[(df["timestamp"] - internal_time).abs().argsort()[:1]]
-        # Get the index of the closest row
-        closest_row_index = closest_row.index[0]    
-        # Get the row after the closest row
-        data = df.iloc[closest_row_index + 1].to_dict()
-
-    # Return the data
-    return data
+    # The series keeps a cursor into the file and reads forward from the last position
+    return series.row_after_closest(internal_time)
