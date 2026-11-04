@@ -20,6 +20,7 @@ dependencies = [
     { name = "pygrib" },
     { name = "python-calamine" },
     { name = "requests" },
+    { name = "utcdatetime" },
 ]
 
 [package.metadata]
@@ -32,6 +33,7 @@ requires-dist = [
     { name = "pygrib", specifier = ">=2.1.8" },
     { name = "python-calamine", specifier = ">=0.9.1" },
     { name = "requests", specifier = ">=2.34.2" },
+    { name = "utcdatetime", specifier = ">=0.0.7" },
 ]
 
 [[package]]
@@ -515,3 +517,9 @@ sdist = { url = "https://files.pythonhosted.org/packages/e3/05/b17359e1cefb4f909
 wheels = [
     { url = "https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl", hash = "sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3", size = 135717, upload-time = "2026-09-15T19:29:34.577Z" },
 ]
+
+[[package]]
+name = "utcdatetime"
+version = "0.0.7"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/7c/f6/32b6f7b13140daab5a7ae6f3cba6d1cb84e4c93a7839748478b77bbe69fe/utcdatetime-0.0.7.tar.gz", hash = "sha256:806d96da79fd129efade31e8e917a19ea602b047e5b6c3db12c0d69828a779f4", size = 7789, upload-time = "2018-04-01T22:10:36.301Z" }
