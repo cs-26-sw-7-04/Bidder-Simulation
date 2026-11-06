@@ -2,18 +2,19 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
+from uuid import UUID
 
 from .config import Hardware, Tariff
-from .pricing import Bid
+from .pricing import PricedBid
 from .timeseries import HOUR
 
 
 @dataclass
 class Job:
-    task_ids: tuple[int, ...]
+    task_ids: tuple[UUID, ...]
     start: datetime
     finish: datetime
-    payment: float
+    payment: int  # Auction price units
     expected_cost: float
     energy_kwh: float = 0.0
     grid_kwh: float = 0.0
@@ -31,7 +32,7 @@ class Ledger:
     energy_cost: float = 0.0
     finished: int = 0
 
-    def award(self, bid: Bid, payment: float) -> None:
+    def award(self, bid: PricedBid, payment: int) -> None:
         est = bid.estimate
         self.jobs.append(Job(bid.task_ids, est.start, est.finish, payment, est.cost))
         self.busy_until = max(self.busy_until, est.finish)
@@ -50,12 +51,16 @@ class Ledger:
             job.grid_kwh += imported
             job.cost += cost
 
-    def finish_jobs(self, now: datetime) -> None:
-        for job in [j for j in self.jobs if j.finish <= now]:
+    def finish_jobs(self, now: datetime) -> list[Job]:
+        """Settle the jobs that are done by `now` and return them, so their results can be reported."""
+        done = [j for j in self.jobs if j.finish <= now]
+        for job in done:
             self.jobs.remove(job)
             self.finished += 1
-            self.revenue += job.payment  # Paid on completion
+            paid = self.tariff.to_currency(job.payment)
+            self.revenue += paid  # Paid on completion
             self.energy_cost += job.cost
-            print(f"[{now}] Finished tasks {list(job.task_ids)}: paid {job.payment:.4f}, energy {job.energy_kwh:.4f} kWh "
+            print(f"[{now}] Finished tasks {[str(t) for t in job.task_ids]}: paid {paid:.4f} ({job.payment} units), energy {job.energy_kwh:.4f} kWh "
                   f"({job.grid_kwh:.4f} from grid), cost {job.cost:.4f} (expected {job.expected_cost:.4f}). "
                   f"Total profit {self.revenue - self.energy_cost:.4f} over {self.finished} jobs")
+        return done

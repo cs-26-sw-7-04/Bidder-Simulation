@@ -8,25 +8,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import combinations
+from uuid import UUID
 
+from .api import BidRequest, TaskOffer
 from .config import Hardware, Strategy, Tariff
 from .forecasting import Slot
 from .timeseries import HOUR
-
-
-@dataclass(frozen=True)
-class Task:
-    task_id: int
-    flops: float
-    max_price: float
-    deadline: datetime | None = None
-
-    @classmethod
-    def from_dict(cls, d: dict) -> Task:
-        deadline = d.get("deadline")
-        if isinstance(deadline, str):
-            deadline = datetime.fromisoformat(deadline)
-        return cls(d["task_id"], float(d["flops"]), float(d["max_price"]), deadline)
 
 
 @dataclass(frozen=True)
@@ -39,27 +26,31 @@ class Estimate:
 
 
 @dataclass(frozen=True)
-class Bid:
-    task_ids: tuple[int, ...]
-    bid_price: float
+class PricedBid:
+    """A bid on a task combination, with the estimate behind its price (in auction price units)."""
+    task_ids: tuple[UUID, ...]
+    price: int
     estimate: Estimate
+
+    def to_request(self) -> BidRequest:
+        return BidRequest(list(self.task_ids), self.price)
 
     def to_dict(self) -> dict:
         e = self.estimate
         return {
-            "tasks": list(self.task_ids), "bid_price": round(self.bid_price, 6),
+            "tasks": [str(t) for t in self.task_ids], "price": self.price,
             "est_start": e.start.isoformat(), "est_finish": e.finish.isoformat(),
             "energy_kwh": round(e.energy_kwh, 6), "grid_kwh": round(e.grid_kwh, 6),
         }
 
 
-def expected_cost(tasks: list[Task], start: datetime, timeline: list[Slot], hw: Hardware, tariff: Tariff,
+def expected_cost(tasks: list[TaskOffer], start: datetime, timeline: list[Slot], hw: Hardware, tariff: Tariff,
                   uncertainty: float) -> Estimate | None:
     """Price running `tasks` back to back from `start`. None if a deadline is missed or the forecast runs out."""
     finish = start
     for task in tasks:
-        finish += hw.runtime(task.flops)
-        if task.deadline is not None and finish > task.deadline:
+        finish += hw.runtime(task.resources.flops)
+        if finish > task.deadline:
             return None
     if not timeline or finish > timeline[-1].end:
         return None
@@ -84,24 +75,23 @@ def expected_cost(tasks: list[Task], start: datetime, timeline: list[Slot], hw: 
     return Estimate(cost, energy_kwh, grid_kwh, start, finish)
 
 
-def make_bids(tasks: list[Task], now: datetime, busy_until: datetime, timeline: list[Slot], hw: Hardware,
-              tariff: Tariff, strategy: Strategy) -> list[Bid]:
-    """One bid per task combination that fits its deadlines and is worth doing.
+def make_bids(tasks: list[TaskOffer], now: datetime, busy_until: datetime, timeline: list[Slot], hw: Hardware,
+              tariff: Tariff, strategy: Strategy) -> list[PricedBid]:
+    """One bid per task combination that fits its deadlines.
+
+    Offers don't show the buyer's budget, so whether a bid is worth it to the buyer is left to the auction.
 
     VCG is combinatorial, and costs don't add up: a second task can push the first one's runtime out of a
     surplus window. So every combination up to `max_bundle_size` is priced on its own.
     """
     start = max(now, busy_until)
-    far_future = datetime.max.replace(tzinfo=now.tzinfo)
     bids = []
     for size in range(1, min(strategy.max_bundle_size, len(tasks)) + 1):
         for combo in combinations(tasks, size):
-            ordered = sorted(combo, key=lambda task: task.deadline or far_future)  # Earliest deadline first
+            ordered = sorted(combo, key=lambda task: task.deadline)  # Earliest deadline first
             est = expected_cost(ordered, start, timeline, hw, tariff, strategy.forecast_uncertainty)
             if est is None:
                 continue
-            price = est.cost * (1 + strategy.bid_markup)
-            if price > sum(task.max_price for task in combo):
-                continue
-            bids.append(Bid(tuple(task.task_id for task in ordered), price, est))
+            price = tariff.to_units(est.cost * (1 + strategy.bid_markup))
+            bids.append(PricedBid(tuple(task.task_id for task in ordered), price, est))
     return bids

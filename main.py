@@ -3,6 +3,8 @@ import argparse
 import sys
 import simple_simulator
 import data_simulator
+from datetime import timedelta
+from bidder.auction import HttpAuctionHouse, MockAuctionHouse
 from bidder.config import Hardware, Strategy, Tariff
 from bidder.config_file import yaml_to_flags
 from bidder.timeseries import parse_utc
@@ -32,14 +34,17 @@ def main(argv: list[str] | None = None) -> int:
     ap_run_data.add_argument("--compute-efficiency", type=float, default=0.5, help="Share of peak FLOPS a real task achieves")
     ap_run_data.add_argument("--grid-import-price", type=float, default=0.30, help="Price per kWh taken from the grid")
     ap_run_data.add_argument("--grid-export-price", type=float, default=0.08, help="Price per kWh fed into the grid (the value of using surplus yourself)")
+    ap_run_data.add_argument("--price-unit", type=float, default=1e-6, help="Currency per unit of the auction's integer prices")
     ap_run_data.add_argument("--forecast-uncertainty", type=float, default=0.1, help="Relative error of forecast generation per hour of lead")
     ap_run_data.add_argument("--bid-markup", type=float, default=0, help="Markup on the true cost (0 = truthful, the dominant strategy under VCG)")
     ap_run_data.add_argument("--max-bundle-size", type=int, default=3, help="Largest task combination to bid on")
     ap_run_data.add_argument("--tick-seconds", type=float, default=60, help="Simulated seconds per step (the data is 1-minute)")
     ap_run_data.add_argument("--warmup-hours", type=float, default=168, help="Hours of history to learn from before the default start")
     ap_run_data.add_argument("--max-steps", type=int, default=None, help="Stop after this many steps")
-    ap_run_data.add_argument("--bundle-interval-min", type=float, default=15, help="Simulated minutes between mock auction bundles")
-    ap_run_data.add_argument("--seed", type=int, default=0, help="Seed for the mock auction bundles")
+    ap_run_data.add_argument("--auction", choices=["mock", "http"], default="mock", help="Bid against the in-process mock auction house, or the real one at --auction-ip")
+    ap_run_data.add_argument("--api-key", type=str, default=None, help="API key for the real auction house (sent as X-API-Key)")
+    ap_run_data.add_argument("--bundle-interval-min", type=float, default=15, help="Simulated minutes between mock auctions")
+    ap_run_data.add_argument("--seed", type=int, default=0, help="Seed for the mock auctions")
 
 
     ap_prepare = sub.add_parser("prepare-data", help="Convert the datasets to the common format, with actual + forecast weather")
@@ -60,10 +65,14 @@ def main(argv: list[str] | None = None) -> int:
         else:
             start_time = None
         hw = Hardware(args.compute_power, args.compute_efficiency, args.compute_max_power, args.compute_idle_power)
-        tariff = Tariff(args.grid_import_price, args.grid_export_price)
+        tariff = Tariff(args.grid_import_price, args.grid_export_price, args.price_unit)
         strategy = Strategy(args.forecast_uncertainty, args.bid_markup, args.max_bundle_size)
-        data_simulator.data_simulator_start(args.dataset, args.auction_ip, args.speed, start_time, hw, tariff, strategy,
-                                            args.tick_seconds, args.warmup_hours, args.max_steps, args.bundle_interval_min, args.seed)
+        if args.auction == "http":
+            house = HttpAuctionHouse(args.auction_ip, args.api_key)
+        else:
+            house = MockAuctionHouse(args.seed, timedelta(minutes=args.bundle_interval_min), hw, tariff)
+        data_simulator.data_simulator_start(args.dataset, house, args.speed, start_time, hw, tariff, strategy,
+                                            args.tick_seconds, args.warmup_hours, args.max_steps)
         return 0
 
     if args.cmd == "run-simple":

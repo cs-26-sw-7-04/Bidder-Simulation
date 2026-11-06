@@ -19,6 +19,7 @@ hardware:                  # A Jetson Nano
 tariff:                    # Any currency, per kWh
   grid_import_price: 0.30  # Paid for energy taken from the grid
   grid_export_price: 0.08  # Earned for energy fed into the grid, so the cost of using surplus yourself
+  price_unit: 0.000001     # Currency per unit of the auction's integer prices (bids, budgets, payments)
 
 strategy:
   forecast_uncertainty: 0.1  # Relative error of forecast generation per hour of lead
@@ -26,6 +27,8 @@ strategy:
   max_bundle_size: 3         # Largest task combination to bid on (the number of bids grows as 2^n)
 
 auction:
+  auction: mock            # mock = in-process auction house, http = the real one at auction_ip
   auction_ip: localhost:8080
-  bundle_interval_min: 15  # Simulated minutes between mock auction bundles
-  seed: 0                  # Seed for the mock auction bundles
+  api_key: null            # Sent as X-API-Key to the real auction house
+  bundle_interval_min: 15  # Simulated minutes between mock auctions
+  seed: 0                  # Seed for the mock auctions
