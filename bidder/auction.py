@@ -8,8 +8,9 @@ from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
-from .api import (Assignment, Auction, AuctionStatus, AuctionView, Award, Bid, BidRequest, Outcome, ResultReport,
-                  Task, TaskOffer, TaskSpec, TaskStatus, Resources)
+from .api import (Assignment, Auction, AuctionStatus, AuctionView, Bid, BidRequest, ResultReport, Task, TaskOffer,
+                  TaskSpec, TaskStatus, Resources)
+from .clearing import vcg_clear
 from .config import Hardware, Tariff
 
 
@@ -26,7 +27,8 @@ class AuctionHouse(Protocol):
 
 
 class MockAuctionHouse:
-    """Stands in for the auction house: opens an auction every `interval`, open for bids for `bidding_window`.
+    """Stands in for the auction house: opens an auction every `interval`, open for bids for `bidding_window`, and
+    clears it with VCG (see `clearing`).
 
     Task sizes are drawn so they take minutes to hours on the configured hardware, and the buyer's max budget is
     1-3x what the energy would cost from the grid, so both cheap (surplus) and expensive (grid) hours get tested.
@@ -77,25 +79,14 @@ class MockAuctionHouse:
         self.bids[auction_id] = []
 
     def _clear(self, auction: Auction) -> None:
-        """With this bidder as the only one, VCG picks the bid that creates the most value for the buyer (sum of
-        max budgets - bid price) and pays the buyer's full value, since that is the bidder's marginal contribution."""
-        value = lambda b: sum(self.tasks[t].spec.max_budget for t in b.task_ids)
-        bids = [b for b in self.bids.pop(auction.auction_id) if value(b) >= b.price]
-        best = max(bids, key=lambda b: value(b) - b.price, default=None)
-        won = set(best.task_ids) if best else set()
-
-        awards = []
-        for task_id in auction.task_ids:
-            task = self.tasks[task_id]
-            if task_id not in won:
-                del self.tasks[task_id]  # A real house would put it back to pending; the mock lets it go
-                continue
-            award = Award(task_id, best.bidder_id, task.spec.max_budget)
-            awards.append(award)
-            self.tasks[task_id] = replace(task, status=TaskStatus.EXECUTING, bidder_id=best.bidder_id)
-            self.assignments[task_id] = Assignment(auction.auction_id, award, self.tasks[task_id])
-        welfare = value(best) - best.price if best else 0
-        outcome = Outcome(awards, [t for t in auction.task_ids if t not in won], welfare)
+        values = {t: self.tasks[t].spec.max_budget for t in auction.task_ids}
+        outcome = vcg_clear(values, self.bids.pop(auction.auction_id))
+        for award in outcome.awards:
+            task = replace(self.tasks[award.task_id], status=TaskStatus.EXECUTING, bidder_id=award.bidder_id)
+            self.tasks[award.task_id] = task
+            self.assignments[award.task_id] = Assignment(auction.auction_id, award, task)
+        for task_id in outcome.unallocated:
+            del self.tasks[task_id]  # A real house would put it back to pending; the mock lets it go
         del self.auctions[auction.auction_id]
         self.cleared[auction.auction_id] = replace(auction, status=AuctionStatus.CLEARED, outcome=outcome)
 
