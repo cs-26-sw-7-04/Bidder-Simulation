@@ -31,6 +31,11 @@ def vcg_clear(values: dict[UUID, int], bids: list[Bid]) -> Outcome:
     Bids naming no tasks, a task twice or a task outside the auction are left out, as are bids asking more than
     their tasks are worth, since those can never win. The outcome does not depend on the order of `bids`.
     """
+
+
+
+    # Filter bids (:34-41): bids are dropped if they name no tasks, repeat a task, name a task outside the auction, or ask more than their tasks are worth. 
+    # Each remaining bid gets welfare = sum(task values) - price. Bids are sorted first, so their arrival order can't change the result.
     candidates = []
     for bid in sorted(bids, key=lambda b: (b.placed_at, b.bidder_id, [str(t) for t in b.task_ids], b.price)):
         tasks = frozenset(bid.task_ids)
@@ -43,6 +48,10 @@ def vcg_clear(values: dict[UUID, int], bids: list[Bid]) -> Outcome:
     welfare, winners = _best_allocation(candidates)
     awards = []
     for winner in winners:
+
+        # For each winner, it reruns the search without any of that bidder's bids to get W*_without, then pays:
+        # payment = price + (W* - W*_without)
+
         bidder = winner.bid.bidder_id
         without, _ = _best_allocation([c for c in candidates if c.bid.bidder_id != bidder])
         payment = winner.bid.price + welfare - without
@@ -52,6 +61,10 @@ def vcg_clear(values: dict[UUID, int], bids: list[Bid]) -> Outcome:
     won = {a.task_id for a in awards}
     return Outcome(awards, [t for t in values if t not in won], welfare)
 
+
+# A recursive search tries every set of bids where no task or bidder appears twice, and keeps the set with the highest total welfare W*. 
+# If welfare ties, it prefers the set running more tasks, then the first one found.
+# This means a zero-welfare bid still beats leaving its tasks unrun.
 
 def _best_allocation(candidates: list[_Candidate]) -> tuple[int, list[_Candidate]]:
     """The bids with the most total welfare such that no task is in two of them and no bidder wins two.
@@ -80,6 +93,9 @@ def _best_allocation(candidates: list[_Candidate]) -> tuple[int, list[_Candidate
     extend(0, frozenset(), frozenset(), 0)
     return best_key[0], best
 
+
+
+# Payments are per bundle but awards are per task, so each payment is divided in proportion to task value. It uses whole units and gives any leftovers to the largest remainders, so no task pays over its budget.
 
 def _split(total: int, weights: list[int]) -> list[int]:
     """Split `total` in proportion to `weights`, in whole units that add up to it (largest remainders get the rest).
