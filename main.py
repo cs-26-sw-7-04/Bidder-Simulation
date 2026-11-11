@@ -21,6 +21,8 @@ def main(argv: list[str] | None = None) -> int:
     ap_run_simple.add_argument("--compute", type=int, default=1, help="What compute power should be used? (to be determined what unit)")
     ap_run_simple.add_argument("--compute-consumption", type=int, default=1, help="What compute consumption is currently active (Wh)")
     ap_run_simple.add_argument("--auction-ip", type=str, default="localhost:8080", help="Which IP address the auction server is running on")
+    ap_run_simple.add_argument("--grid-price", type=float, default=1.0, help="Price per Wh")
+    ap_run_simple.add_argument("--api-key", type=str, default='k-bob', help="Bidder API key")
 
     ap_run_data = sub.add_parser("run-data", help="Run the bidder simulation with a dataset")
     ap_run_data.add_argument("--config", type=str, default=None, help="YAML file with any of the settings below (flags given here override it)")
@@ -76,8 +78,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "run-simple":
-        print(f"Running simple simulation with power generation: {args.power_generation}, power consumption: {args.power_consumption}, compute: {args.compute}, compute consumption: {args.compute_consumption}, auction IP: {args.auction_ip}")
-        simple_simulator.simple_simulator_start(args.power_generation, args.power_consumption, args.compute, args.auction_ip, args.compute_consumption, args.grid_price)
+        print(f"Running simple simulation with power generation: {args.power_generation}, power consumption: {args.power_consumption}, compute: {args.compute}, compute consumption: {args.compute_consumption}, auction IP: {args.auction_ip}, grid price: {args.grid_price}")
+        simple_simulator.simple_simulator_start(args.power_generation, args.power_consumption, args.compute, args.auction_ip, args.compute_consumption, args.grid_price, args.api_key)
         return 0
 
 

@@ -1,11 +1,13 @@
 import math
+import requests
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from bidder.api import BidRequest, Resources, TaskOffer
 
+PROTOCOL = "http://"
 
-def simple_simulator_start(power_generation: int, power_consumption: int, compute: int, auction_ip: str, compute_consumption: int, grid_price: float) -> None:
+def simple_simulator_start(power_generation: int, power_consumption: int, compute: int, auction_ip: str, compute_consumption: int, grid_price: float, api_key: str) -> None:
     print("Running simple simulation...")
 
     while True:
@@ -15,7 +17,7 @@ def simple_simulator_start(power_generation: int, power_consumption: int, comput
 
         # Get auctions that havent been bid on previsouly
         set_of_prev_auctions = set()
-        current_bundle = get_current_bundle(auction_ip)
+        current_bundle = get_current_bundle(auction_ip, api_key)
         for task in current_bundle:
             set_of_prev_auctions.add(task.task_id)
         # Filter out auctions that have already been bid on
@@ -45,17 +47,17 @@ def simple_simulator_start(power_generation: int, power_consumption: int, comput
             bids.append(bid)
             print(f"Calculated bid for task {task.task_id}: {bid.price}")
         # Submit bids to auction house using API call
-        submit_bids(auction_ip, bids)
+        submit_bids(auction_ip, api_key, bids)
 
         # Wait for auction house to respond with results of the auction
-        auction_results = wait_for_auction_results(auction_ip)
+        auction_results = wait_for_auction_results(auction_ip, api_key)
 
         # Process the auction results
         print(f"Auction results: {auction_results}")
 
 
 
-def get_current_bundle(auction_ip: str) -> list[TaskOffer]:
+def get_current_bundle(auction_ip: str, api_key) -> list[TaskOffer]:
     # Placeholder for API call to auction house to get current bundle
     print(f"Getting current bundle from auction house at {auction_ip}...")
     # List of tasks with their respective prices and quantities + additional information about the auction
@@ -64,21 +66,29 @@ def get_current_bundle(auction_ip: str) -> list[TaskOffer]:
     # 1 second was spent on inference, with a GFLOPS of 21.4
     # Meaning, it took 21.4 GFLOPS to process 3000 images, or 0.00713 GFLOPS per image
     # https://arxiv.org/html/2411.00201v1
-    deadline = datetime.now(timezone.utc) + timedelta(hours=1)
-    return [TaskOffer(UUID(int=1), Resources(flops=21400000000), deadline),
-            TaskOffer(UUID(int=2), Resources(flops=7800000000), deadline)]
+    
+    auctions_j = requests.get(f"{PROTOCOL}{auction_ip}/auctions", headers={'X-API-Key': api_key}).json()
+    tasks = [TaskOffer.from_dict(task) for task in auctions_j[0]['tasks']]
+    
+    return tasks
 
-def submit_bids(auction_ip: str, bids: list[BidRequest]) -> None:
-    # Placeholder for API call to auction house to submit bids
-    print(f"Submitting bids to auction house at {auction_ip}...")
+def submit_bids(auction_ip: str, api_key, bids: list[BidRequest]) -> None:
+    auctions_json = requests.get(f"{PROTOCOL}{auction_ip}/auctions").json()
+    auction_id = auctions_json[0].get("auction_id")
+    print(f"Submitting bids to auction house at {auction_ip}, ID {auction_id}")
     for bid in bids:
         print(f"Submitting bid {bid.to_dict()}")
+        requests.put(f'{PROTOCOL}{auction_ip}/auctions/{auction_id}/bid', headers={'X-API-Key': api_key}, data=bid)
 
-def wait_for_auction_results(auction_ip: str) -> dict:
+#TODO: We should probably have a way to distinguish "you get no tasks" from "brother wait a second I'm not done thinking"
+def wait_for_auction_results(auction_ip: str, api_key) -> List[TaskOffer]:
     # Placeholder for API call to auction house to wait for results
     print(f"Waiting for auction results from auction house at {auction_ip}...")
     # Simulate waiting for results
     import time
-    time.sleep(2)
-    # Return mock results
-    return {"task_id": 1, "status": "won", "price": 8}
+    while True:
+        time.sleep(1)
+        assignments = requests.get(f'{PROTOCOL}{auction_ip}/assignments', headers={'X-API-Key': api_key}).json()
+        print(f"Assignments: {assignments}")
+        if assignments:
+            return [TaskOffer.from_dict(t) for t in assignments]
