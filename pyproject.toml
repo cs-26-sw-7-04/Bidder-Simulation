@@ -1,17 +1,48 @@
 [project]
 name = "bidder-simulation"
 version = "0.1.0"
-description = "Add your description here"
+description = "Bidder simulator for the auction house"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "h5py>=3.16.0",
-    "numcodecs>=0.17.1",
-    "numpy>=2.5.4",
-    "pandas>=3.1.0",
-    "pyarrow>=26.0.1",
-    "pygrib>=2.1.8",
-    "python-calamine>=0.9.1",
-    "requests>=2.34.2",
-    "utcdatetime>=0.0.7",
+    "httpx",
+    "pandas",
+    "pyarrow",
 ]
+
+[project.optional-dependencies]
+# Only needed for `main.py prepare-data`, not in the image.
+prepare = [
+    "h5py",
+    "openpyxl",
+    # add whatever bidder_data/http.py and the weather modules import
+]
+
+[tool.uv]
+package = false # installs only the dependencies and does not try to build the project
+
+# for data simpulated, run:
+# uv run --extra prepare main.py prepare-data
+
+
+#[project]
+#name = "bidder-simulation"
+#version = "0.1.0"
+#description = "Add your description here"
+#readme = "README.md"
+#requires-python = ">=3.14"
+#dependencies = [
+#    "h5py>=3.16.0",
+#    "numcodecs>=0.17.1",
+#    "numpy>=2.5.4",
+#    "pandas>=3.1.0",
+#    "pyarrow>=26.0.1",
+#    "pygrib>=2.1.8",
+#    "python-calamine>=0.9.1",
+#    "requests>=2.34.2",
+#    "utcdatetime>=0.0.7",
+#]
+#
+#
+#[project.optional-dependencies]
+#data = ["pandas", "pyarrow", "h5py", "openpyxl"]

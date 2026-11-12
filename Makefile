@@ -1,17 +1,22 @@
-IMAGE ?= bidder
-TAG   ?= 1.0
-ONLY  ?=
+NS      ?= auction
+CLUSTER ?= auction
+IMAGE   ?= bidder:dev
 
-.PHONY: build up down status
+.PHONY: build up down logs status
 
-build:               ## Build the bidder image
-	docker build -t $(IMAGE):$(TAG) .
+build:   ## Build the image and load it into the k3d cluster
+	docker build -t $(IMAGE) .
+	k3d image import $(IMAGE) -c $(CLUSTER)
 
-up: build            ## Create a cluster for every bidder in bidders.yaml
-	uv run --with pyyaml scripts/bidders.py up $(ONLY)
+up: build   ## Deploy every bidder in bidders.yaml
+	helm upgrade --install bidders ./chart -n $(NS) -f bidders.yaml
+	kubectl -n $(NS) rollout restart deploy -l app=bidder
 
-down:                ## Delete all bidder clusters
-	uv run --with pyyaml scripts/bidders.py down $(ONLY)
+down:   ## Remove all bidders
+	helm uninstall bidders -n $(NS)
 
-status:              ## Show the pods of every bidder cluster
-	uv run --with pyyaml scripts/bidders.py status $(ONLY)
+status:
+	kubectl -n $(NS) get pods -l app=bidder -o wide
+
+logs:   ## make logs B=alice
+	kubectl -n $(NS) logs -f deploy/bidder-$(B)

@@ -1,23 +1,17 @@
 defaults:
-  image: bidder:1.0
-  network: k3d-auction                      # the auction cluster's Docker network
-  replicas: 1
-  env:
-    TARGET_URL: http://k3d-auction-serverlb # how bidders reach the auction
-  resources:
-    requests: { cpu: 100m, memory: 128Mi }
-    limits:   { cpu: 500m, memory: 256Mi }
-# lave ny cluster af en bidder ved at tilføjer en ny bidder til denne yaml file.
-bidders:
-  - name: aggressive
-    env:
-      STRATEGY: aggressive
-      MAX_BUDGET: 5000
+    image: bidder:dev
+    houseUrl: http://auction-house.auction.svc.cluster.local:7777
     resources:
-      requests: { cpu: 200m, memory: 128Mi }
-      limits:   { cpu: 1,    memory: 256Mi }
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {memory: 256Mi}
 
-  - name: cautious
-    env:
-      STRATEGY: cautious
-      MAX_BUDGET: 800
+bidders:
+    - name: alice
+      apiKey: alice-key
+      args: [simple, --generation=100, --consumption=10, --grid-price=1.0]
+    - name: bob
+      apiKey: bob-key
+      args: [simple, --generation=0, --consumption=10, --grid-price=1.0]
+    - name: carol
+      apiKey: carol-key
+      args: [data, --dataset=data/processed/aau_power_1min.parquet, --speed=60]

@@ -1,0 +1,3 @@
+apiVersion: v2
+name: bidders
+version: 0.1.0

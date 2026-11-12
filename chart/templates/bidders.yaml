@@ -1,0 +1,39 @@
+{{- range .Values.bidders }}
+{{- $b := mergeOverwrite (deepCopy $.Values.defaults) . }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+    name: bidder-{{ $b.name }}
+    labels: {app: bidder}
+stringData:
+    AH_API_KEY: {{ $b.apiKey | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+    name: bidder-{{ $b.name }}
+    labels: {app: bidder}
+spec:
+    replicas: 1
+    strategy: {type: Recreate}
+    selector:
+        matchLabels: {app: bidder, bidder: {{ $b.name }}}
+    template:
+        metadata:
+            labels: {app: bidder, bidder: {{ $b.name }}}
+        spec:
+            containers:
+                - name: bidder
+                  image: {{ $b.image }}
+                  imagePullPolicy: IfNotPresent
+                  args:
+                      {{- range $b.args }}
+                      - {{ . | quote }}
+                      {{- end }}
+                      - --auction-url={{ $b.houseUrl }}
+                  envFrom:
+                      - secretRef: {name: bidder-{{ $b.name }}}
+                  resources:
+                      {{- toYaml $b.resources | nindent 22 }}
+{{- end }}
