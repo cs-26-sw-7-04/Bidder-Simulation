@@ -19,4 +19,5 @@ status:
 	kubectl -n $(NS) get pods -l app=bidder -o wide
 
 logs:   ## make logs B=alice
+	@test -n "$(B)" || { echo "usage: make logs B=alice"; exit 1; }
 	kubectl -n $(NS) logs -f deploy/bidder-$(B)

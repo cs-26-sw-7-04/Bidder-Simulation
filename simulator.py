@@ -57,8 +57,25 @@ class DatasetState:
         import pandas as pd  # only the data bidder needs pandas
 
         df = pd.read_parquet(path)
-        df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
+        if "timestamp_utc" in df and "load_kw" in df:
+            generation_columns = [
+                column for column in ("pv_kw", "wind_kw", "other_gen_kw", "battery_kw")
+                if column in df
+            ]
+            if not generation_columns:
+                raise ValueError(f"Dataset {path!r} has no generation columns")
+            df["timestamp"] = pd.to_datetime(df.pop("timestamp_utc"), utc=True)
+            df["power_generation"] = df[generation_columns].fillna(0).sum(axis=1) * 1000
+            df["power_consumption"] = df["load_kw"] * 1000
+        elif "timestamp" in df and {"power_generation", "power_consumption"} <= set(df.columns):
+            df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
+        else:
+            raise ValueError(
+                f"Dataset {path!r} must contain either timestamp_utc/load_kw with generation columns "
+                "or timestamp/power_generation/power_consumption"
+            )
         self.df = df.sort_values("timestamp").set_index("timestamp")
+        self.df.index = self.df.index.as_unit("ns")
         self.start = pd.Timestamp(start, tz="UTC") if start else self.df.index[0]
         self.pd = pd
         self.speed, self.compute, self.grid_price = speed, compute, grid_price

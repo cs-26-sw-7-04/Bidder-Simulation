@@ -1,17 +1,17 @@
 defaults:
-    image: bidder:dev
-    houseUrl: http://auction-house.auction.svc.cluster.local:7777
-    resources:
-        requests: {cpu: 20m, memory: 64Mi}
-        limits: {memory: 256Mi}
+  image: bidder:dev
+  houseUrl: http://auction-house.auction.svc.cluster.local:7777
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 256Mi}
 
 bidders:
-    - name: alice
-      apiKey: alice-key
-      args: [simple, --generation=100, --consumption=10, --grid-price=1.0]
-    - name: bob
-      apiKey: bob-key
-      args: [simple, --generation=0, --consumption=10, --grid-price=1.0]
-    - name: carol
-      apiKey: carol-key
-      args: [data, --dataset=data/processed/aau_power_1min.parquet, --speed=60]
+  - name: alice
+    apiKey: alice-key
+    args: [simple, --generation=100, --consumption=10, --grid-price=1.0]
+  - name: bob
+    apiKey: bob-key
+    args: [simple, --generation=0, --consumption=10, --grid-price=1.0]
+  - name: carol
+    apiKey: carol-key
+    args: [data, --dataset=data/processed/aau_power_1min.parquet, --speed=60]
