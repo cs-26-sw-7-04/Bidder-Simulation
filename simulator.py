@@ -165,8 +165,15 @@ def run(source: StateSource, url: str, api_key: str | None, margin: float) -> No
                         if task_id not in reported:
                             print(f"Won {task_id}, paid {assignment['award']['payment']}", flush=True)
                             # Demo shortcut: report at once. Needs verification "none" on the task.
-                            client.post(f"/assignments/{task_id}/result",
-                                        json={"result_hash": None}).raise_for_status()
+                            response = client.post(
+                                f"/assignments/{task_id}/result",
+                                json={"result_hash": None},
+                            )
+                            if response.status_code == 403:
+                                # Assignments remain visible after a task is settled or failed.
+                                print(f"Task {task_id} is no longer executable", flush=True)
+                            else:
+                                response.raise_for_status()
                             reported.add(task_id)
             except httpx.HTTPError as error:
                 print(f"Request failed: {error}", flush=True)
