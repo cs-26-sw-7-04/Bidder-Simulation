@@ -161,13 +161,13 @@ def run(source: StateSource, url: str, api_key: str | None, margin: float) -> No
                     bid_on.add(auction["auction_id"])
 
                 for assignment in _get(client, "/assignments"):
-                    for task in assignment["tasks"]:
-                        if task["status"] == "executing" and task["task_id"] not in reported:
-                            print(f"Won {task['task_id']}, paid {assignment['award']['payment']}", flush=True)
+                    for task_id in assignment["task_ids"]:
+                        if task_id not in reported:
+                            print(f"Won {task_id}, paid {assignment['award']['payment']}", flush=True)
                             # Demo shortcut: report at once. Needs verification "none" on the task.
-                            client.post(f"/assignments/{task['task_id']}/result",
+                            client.post(f"/assignments/{task_id}/result",
                                         json={"result_hash": None}).raise_for_status()
-                            reported.add(task["task_id"])
+                            reported.add(task_id)
             except httpx.HTTPError as error:
                 print(f"Request failed: {error}", flush=True)
             time.sleep(POLL_SECONDS)
