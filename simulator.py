@@ -151,6 +151,7 @@ def run(
     report_results: bool = False,
 ) -> None:
     bid_on: set[str] = set()
+    announced: set[str] = set()
     reported: set[str] = set()
     print(f"Bidder up, house at {url}", flush=True)
     with make_client(url, api_key) as client:
@@ -166,10 +167,12 @@ def run(
                               f"surplus {state.surplus_w:.0f} W", flush=True)
                     bid_on.add(auction["auction_id"])
 
-                for assignment in _get(client, "/assignments") if report_results else []:
+                for assignment in _get(client, "/assignments"):
                     for task_id in assignment["task_ids"]:
-                        if task_id not in reported:
+                        if task_id not in announced:
                             print(f"Won {task_id}, paid {assignment['award']['payment']}", flush=True)
+                            announced.add(task_id)
+                        if report_results and task_id not in reported:
                             # Demo shortcut: report at once. Needs verification "none" on the task.
                             response = client.post(
                                 f"/assignments/{task_id}/result",
