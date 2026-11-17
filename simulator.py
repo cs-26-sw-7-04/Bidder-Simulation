@@ -143,7 +143,13 @@ def submit_bid(client: httpx.Client, auction_id: str, bundles: list[dict]) -> bo
 
 # --- the loop ----------------------------------------------------------------
 
-def run(source: StateSource, url: str, api_key: str | None, margin: float) -> None:
+def run(
+    source: StateSource,
+    url: str,
+    api_key: str | None,
+    margin: float,
+    report_results: bool = False,
+) -> None:
     bid_on: set[str] = set()
     reported: set[str] = set()
     print(f"Bidder up, house at {url}", flush=True)
@@ -160,7 +166,7 @@ def run(source: StateSource, url: str, api_key: str | None, margin: float) -> No
                               f"surplus {state.surplus_w:.0f} W", flush=True)
                     bid_on.add(auction["auction_id"])
 
-                for assignment in _get(client, "/assignments"):
+                for assignment in _get(client, "/assignments") if report_results else []:
                     for task_id in assignment["task_ids"]:
                         if task_id not in reported:
                             print(f"Won {task_id}, paid {assignment['award']['payment']}", flush=True)

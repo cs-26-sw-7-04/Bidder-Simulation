@@ -15,6 +15,11 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--compute", type=int, default=1)
         p.add_argument("--grid-price", type=float, default=1.0, help="Price per Wh from the grid")
         p.add_argument("--margin", type=float, default=0.0, help="Fraction added to cost")
+        p.add_argument(
+            "--report-results",
+            action="store_true",
+            help="Report assignments immediately instead of waiting for the task container",
+        )
 
     simple = sub.add_parser("simple", help="Bid with a fixed energy state")
     common(simple)
@@ -46,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         source = simulator.DatasetState(
             args.dataset, args.start, args.speed, args.compute, args.grid_price)
-    simulator.run(source, args.auction_url, args.api_key, args.margin)
+    simulator.run(source, args.auction_url, args.api_key, args.margin, args.report_results)
     return 0
 
 
