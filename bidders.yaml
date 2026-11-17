@@ -8,10 +8,10 @@ defaults:
 bidders:
   - name: alice
     apiKey: alice-key
-    args: [simple, --generation=30, --consumption=10, --grid-price=1.0]
+    args: [simple, --generation=30, --consumption=10, --grid-price=10.0]
   - name: bob
     apiKey: bob-key
-    args: [simple, --generation=20, --consumption=10, --grid-price=1.0]
+    args: [simple, --generation=20, --consumption=17, --grid-price=5.0]
   - name: carol
     apiKey: carol-key
-    args: [data, --dataset=data/processed/aau_power_1min.parquet, --speed=60]
+    args: [data, --dataset=data/processed/mexico_power_1min.parquet, --speed=60]
