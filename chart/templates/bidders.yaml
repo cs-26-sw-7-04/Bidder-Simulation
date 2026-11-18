@@ -23,6 +23,13 @@ spec:
         metadata:
             labels: {app: bidder, bidder: {{ $b.name }}}
         spec:
+            {{- if $b.nodeSelector }}
+            nodeSelector:
+                {{- toYaml $b.nodeSelector | nindent 16 }}
+            {{- end }}
+            {{- if $b.nodeName }}
+            nodeName: {{ $b.nodeName | quote }}
+            {{- end }}
             containers:
                 - name: bidder
                   image: {{ $b.image }}

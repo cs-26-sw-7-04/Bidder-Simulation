@@ -8,10 +8,21 @@ defaults:
 bidders:
   - name: alice
     apiKey: alice-key
-    args: [simple, --generation=30, --consumption=10, --grid-price=10.0]
+    nodeSelector: {auction/bidder: alice}
+    args: [data, --dataset=data/processed/mexico_power_1min.parquet, --speed=60]
   - name: bob
     apiKey: bob-key
-    args: [simple, --generation=20, --consumption=17, --grid-price=5.0]
+    nodeSelector: {auction/bidder: bob}
+    args: [data, --dataset=data/processed/mexico_power_1min.parquet, --speed=60]
   - name: carol
     apiKey: carol-key
+    nodeSelector: {auction/bidder: carol}
+    args: [data, --dataset=data/processed/mexico_power_1min.parquet, --speed=60]
+  - name: dave
+    apiKey: dave-key
+    nodeSelector: {auction/bidder: dave}
+    args: [data, --dataset=data/processed/mexico_power_1min.parquet, --speed=60]
+  - name: eve
+    apiKey: eve-key
+    nodeSelector: {auction/bidder: eve}
     args: [data, --dataset=data/processed/mexico_power_1min.parquet, --speed=60]
