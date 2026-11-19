@@ -1,5 +1,6 @@
 """Forecasts a site's power surplus from its weather forecast, for pricing tasks against it."""
 from __future__ import annotations
+
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 

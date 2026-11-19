@@ -1,5 +1,6 @@
 """Reads a YAML config and turns it into command-line flags, so it goes through the same parser and checks."""
 from __future__ import annotations
+
 from datetime import datetime
 
 import yaml
@@ -13,14 +14,14 @@ def yaml_to_flags(path: str) -> list[str]:
     with open(path) as f:
         config = yaml.safe_load(f) or {}
     if not isinstance(config, dict):
-        raise ValueError(f"{path}: expected a mapping of settings, got {type(config).__name__}")
+        raise ValueError(f"{path}: expected a mapping of settings, got {type(config).__name__}")  # noqa: TRY004
 
     settings = {}
     for key, value in config.items():
         if isinstance(value, dict):
             settings.update(value)
         elif isinstance(value, list):
-            raise ValueError(f"{path}: '{key}' must be a section or a single value, not a list")
+            raise ValueError(f"{path}: '{key}' must be a section or a single value, not a list")  # noqa: TRY004
         else:
             settings[key] = value
 

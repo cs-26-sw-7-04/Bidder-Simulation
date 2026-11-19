@@ -1,5 +1,7 @@
 """Tracks won jobs and what they actually earned and cost, measured against the real surplus."""
+
 from __future__ import annotations
+
 from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
@@ -24,6 +26,7 @@ class Job:
 @dataclass
 class Ledger:
     """What the bidder has committed to, and what that has earned and cost so far."""
+
     hw: Hardware
     tariff: Tariff
     busy_until: datetime
@@ -60,7 +63,9 @@ class Ledger:
             paid = self.tariff.to_currency(job.payment)
             self.revenue += paid  # Paid on completion
             self.energy_cost += job.cost
-            print(f"[{now}] Finished tasks {[str(t) for t in job.task_ids]}: paid {paid:.4f} ({job.payment} units), energy {job.energy_kwh:.4f} kWh "
-                  f"({job.grid_kwh:.4f} from grid), cost {job.cost:.4f} (expected {job.expected_cost:.4f}). "
-                  f"Total profit {self.revenue - self.energy_cost:.4f} over {self.finished} jobs")
+            print(
+                f"[{now}] Finished tasks {[str(t) for t in job.task_ids]}: paid {paid:.4f} ({job.payment} units), energy {job.energy_kwh:.4f} kWh "
+                f"({job.grid_kwh:.4f} from grid), cost {job.cost:.4f} (expected {job.expected_cost:.4f}). "
+                f"Total profit {self.revenue - self.energy_cost:.4f} over {self.finished} jobs"
+            )
         return done

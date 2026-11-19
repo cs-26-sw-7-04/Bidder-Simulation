@@ -1,7 +1,8 @@
 import math
-import requests
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
+
+import requests
 
 from bidder.api import BidRequest, Resources, TaskOffer
 

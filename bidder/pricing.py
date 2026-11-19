@@ -1,10 +1,13 @@
 """Prices tasks against the forecast surplus and turns them into bids.
 
-The auction house runs a VCG reverse auction: the bidder is paid for completing tasks, and asking for its true
-cost is the dominant strategy. So the bid price is the expected marginal energy cost of running the tasks, priced
-against the site's forecast power surplus (energy that would otherwise be exported is cheap, grid energy is not).
+The auction house runs a VCG reverse auction: the bidder is paid for completing tasks, and asking
+for its true cost is the dominant strategy. So the bid price is the expected marginal energy cost
+of running the tasks, priced against the site's forecast power surplus (energy that would otherwise
+be exported is cheap, grid energy is not).
 """
+
 from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import combinations
@@ -18,6 +21,8 @@ from .timeseries import HOUR
 
 @dataclass(frozen=True)
 class Estimate:
+    """The expected cost of running a task combination, and when it would run."""
+
     cost: float
     energy_kwh: float
     grid_kwh: float  # Expected share of the energy that has to be imported
@@ -28,25 +33,38 @@ class Estimate:
 @dataclass(frozen=True)
 class PricedBid:
     """A bid on a task combination, with the estimate behind its price (in auction price units)."""
+
     task_ids: tuple[UUID, ...]
     price: int
     estimate: Estimate
 
     def to_request(self) -> BidRequest:
+        """Convert to a BidRequest, which is what the auction house sees."""
         return BidRequest(list(self.task_ids), self.price)
 
     def to_dict(self) -> dict:
+        """Convert to a dict for JSON serialization, with the estimate broken out."""
         e = self.estimate
         return {
-            "tasks": [str(t) for t in self.task_ids], "price": self.price,
-            "est_start": e.start.isoformat(), "est_finish": e.finish.isoformat(),
-            "energy_kwh": round(e.energy_kwh, 6), "grid_kwh": round(e.grid_kwh, 6),
+            "tasks": [str(t) for t in self.task_ids],
+            "price": self.price,
+            "est_start": e.start.isoformat(),
+            "est_finish": e.finish.isoformat(),
+            "energy_kwh": round(e.energy_kwh, 6),
+            "grid_kwh": round(e.grid_kwh, 6),
         }
 
 
-def expected_cost(tasks: list[TaskOffer], start: datetime, timeline: list[Slot], hw: Hardware, tariff: Tariff,
-                  uncertainty: float) -> Estimate | None:
+def expected_cost(
+    tasks: list[TaskOffer],
+    start: datetime,
+    timeline: list[Slot],
+    hw: Hardware,
+    tariff: Tariff,
+    uncertainty: float,
+) -> Estimate | None:
     """Price running `tasks` back to back from `start`. None if a deadline is missed or the forecast runs out."""
+
     finish = start
     for task in tasks:
         finish += hw.runtime(task.resources.flops)
@@ -55,8 +73,8 @@ def expected_cost(tasks: list[TaskOffer], start: datetime, timeline: list[Slot],
     if not timeline or finish > timeline[-1].end:
         return None
 
-    # Grid cost is convex in the surplus (a shortfall costs more than an equal excess saves), so average a low,
-    # mid and high generation scenario instead of pricing the mid one only
+    # Grid cost is convex in the surplus (a shortfall costs more than an equal excess saves),
+    # so average a low, mid and high generation scenario instead of pricing the mid one only
     cost = grid_kwh = 0.0
     for z, weight in ((-1, 0.25), (0, 0.5), (1, 0.25)):
         for slot in timeline:
@@ -75,8 +93,15 @@ def expected_cost(tasks: list[TaskOffer], start: datetime, timeline: list[Slot],
     return Estimate(cost, energy_kwh, grid_kwh, start, finish)
 
 
-def make_bids(tasks: list[TaskOffer], now: datetime, busy_until: datetime, timeline: list[Slot], hw: Hardware,
-              tariff: Tariff, strategy: Strategy) -> list[PricedBid]:
+def make_bids(
+    tasks: list[TaskOffer],
+    now: datetime,
+    busy_until: datetime,
+    timeline: list[Slot],
+    hw: Hardware,
+    tariff: Tariff,
+    strategy: Strategy,
+) -> list[PricedBid]:
     """One bid per task combination that fits its deadlines.
 
     Offers don't show the buyer's budget, so whether a bid is worth it to the buyer is left to the auction.
@@ -88,8 +113,12 @@ def make_bids(tasks: list[TaskOffer], now: datetime, busy_until: datetime, timel
     bids = []
     for size in range(1, min(strategy.max_bundle_size, len(tasks)) + 1):
         for combo in combinations(tasks, size):
-            ordered = sorted(combo, key=lambda task: task.deadline)  # Earliest deadline first
-            est = expected_cost(ordered, start, timeline, hw, tariff, strategy.forecast_uncertainty)
+            ordered = sorted(
+                combo, key=lambda task: task.deadline
+            )  # Earliest deadline first
+            est = expected_cost(
+                ordered, start, timeline, hw, tariff, strategy.forecast_uncertainty
+            )
             if est is None:
                 continue
             price = tariff.to_units(est.cost * (1 + strategy.bid_markup))

@@ -13,6 +13,9 @@ from uuid import UUID
 from .timeseries import parse_utc
 
 
+MAX_BUNDLES = 128  # the house's limit on bundles per bid
+
+
 def _uuid_or_none(value: str | None) -> UUID | None:
     return None if value is None else UUID(value)
 
@@ -97,53 +100,74 @@ class AuctionView:
 
 
 @dataclass(frozen=True)
-class BidRequest:
-    """Sealed: only the bidder who placed it and the house can read it. Asks `price` to run all of `task_ids`."""
+class BundleBid:
+    """One bundle: asks `price` to run all of `task_ids` together."""
     task_ids: list[UUID]
     price: int  # >= 0
 
     def __post_init__(self):
+        if not self.task_ids:
+            raise ValueError("A bundle needs at least one task")
         if self.price < 0:
-            raise ValueError(f"Bid price must be >= 0, got {self.price}")
+            raise ValueError(f"Bundle price must be >= 0, got {self.price}")
+
+    @classmethod
+    def from_dict(cls, d: dict) -> BundleBid:
+        return cls([UUID(t) for t in d["tasks"]], int(d["price"]))
+
+    def to_dict(self) -> dict:
+        return {"tasks": [str(t) for t in self.task_ids], "price": self.price}
+
+
+@dataclass(frozen=True)
+class BidRequest:
+    """Sealed. XOR bid: the bidder runs at most one of the bundles."""
+    bundles: list[BundleBid]
+
+    def __post_init__(self):
+        if not 1 <= len(self.bundles) <= MAX_BUNDLES:
+            raise ValueError(f"A bid needs 1 to {MAX_BUNDLES} bundles, got {len(self.bundles)}")
 
     @classmethod
     def from_dict(cls, d: dict) -> BidRequest:
-        return cls([UUID(t) for t in d["task_ids"]], int(d["price"]))
+        return cls([BundleBid.from_dict(b) for b in d["bundles"]])
 
     def to_dict(self) -> dict:
-        return {"task_ids": [str(t) for t in self.task_ids], "price": self.price}
+        return {"bundles": [b.to_dict() for b in self.bundles]}
 
 
 @dataclass(frozen=True)
 class Bid:
-    """A bid as stored: the request plus who placed it and when."""
-    task_ids: list[UUID]
-    price: int
+    """A bid as stored: the request plus the auction, who placed it and when."""
+    bundles: list[BundleBid]
+    auction_id: UUID
     bidder_id: str
     placed_at: datetime
 
     @classmethod
     def from_dict(cls, d: dict) -> Bid:
-        return cls([UUID(t) for t in d["task_ids"]], int(d["price"]), d["bidder_id"], parse_utc(d["placed_at"]))
+        return cls([BundleBid.from_dict(b) for b in d["bundles"]], UUID(d["auction_id"]), d["bidder_id"],
+                   parse_utc(d["placed_at"]))
 
     def to_dict(self) -> dict:
-        return {"task_ids": [str(t) for t in self.task_ids], "price": self.price, "bidder_id": self.bidder_id,
-                "placed_at": self.placed_at.isoformat()}
+        return {"bundles": [b.to_dict() for b in self.bundles], "auction_id": str(self.auction_id),
+                "bidder_id": self.bidder_id, "placed_at": self.placed_at.isoformat()}
 
 
 @dataclass(frozen=True)
 class Award:
-    """One task awarded to one bidder, and what the bidder is paid for it."""
-    task_id: UUID
+    """What one winning bidder gets from one auction: all its tasks, and the total payment for them."""
     bidder_id: str
+    task_ids: list[UUID]
     payment: int
 
     @classmethod
     def from_dict(cls, d: dict) -> Award:
-        return cls(UUID(d["task_id"]), d["bidder_id"], int(d["payment"]))
+        return cls(d["bidder_id"], [UUID(t) for t in d["task_ids"]], int(d["payment"]))
 
     def to_dict(self) -> dict:
-        return {"task_id": str(self.task_id), "bidder_id": self.bidder_id, "payment": self.payment}
+        return {"bidder_id": self.bidder_id, "task_ids": [str(t) for t in self.task_ids],
+                "payment": self.payment}
 
 
 @dataclass(frozen=True)
@@ -211,17 +235,18 @@ class Task:
 
 @dataclass(frozen=True)
 class Assignment:
-    """An award as the winning bidder sees it, with the payload it may now run."""
+    """An award as the winning bidder sees it. One per auction."""
     auction_id: UUID
     award: Award
-    task: Task
+    task_ids: list[UUID]
 
     @classmethod
     def from_dict(cls, d: dict) -> Assignment:
-        return cls(UUID(d["auction_id"]), Award.from_dict(d["award"]), Task.from_dict(d["task"]))
+        return cls(UUID(d["auction_id"]), Award.from_dict(d["award"]), [UUID(t) for t in d["task_ids"]])
 
     def to_dict(self) -> dict:
-        return {"auction_id": str(self.auction_id), "award": self.award.to_dict(), "task": self.task.to_dict()}
+        return {"auction_id": str(self.auction_id), "award": self.award.to_dict(),
+                "task_ids": [str(t) for t in self.task_ids]}
 
 
 @dataclass(frozen=True)
