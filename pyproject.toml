@@ -5,9 +5,15 @@ description = "Bidder simulator for the auction house"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "httpx",
-    "pandas",
-    "pyarrow",
+    "h5py>=3.16.0",
+    "numcodecs>=0.17.1",
+    "numpy>=2.5.4",
+    "pandas>=3.1.0",
+    "pyarrow>=26.0.1",
+    "pygrib>=2.1.8",
+    "python-calamine>=0.9.1",
+    "pyyaml>=6.0.3",
+    "requests>=2.34.2",
 ]
 
 [project.optional-dependencies]

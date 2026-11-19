@@ -1,0 +1,31 @@
+# Config for: uv run main.py run-data --config configs/underbid_bidders/0.10_underbid_mexico.yaml
+# Keys match the run-data flags with underscores (grid_import_price = --grid-import-price). Leave a setting out or set
+# it to null to use its default. Flags given on the command line override this file.
+
+simulation:
+  dataset: mexico          # aau or mexico (the sites with 1-minute power data)
+  start_time: null         # UTC, e.g. 2022-06-15T19:00:00Z. null = first row + warmup_hours
+  speed: 1                 # Simulated seconds per real second. 0 = as fast as possible
+  tick_seconds: 60         # Simulated seconds per step (the data is 1-minute)
+  warmup_hours: 168        # Hours of history the forecaster learns from before the default start
+  max_steps: null          # Stop after this many steps. null = run to the end of the dataset
+
+hardware:                  # A Raspberry Pi 3
+  compute_power: 62        # Peak GFLOPS (62 for a Raspberry Pi 3, 472 for a Jetson Nano)
+  compute_efficiency: 0.5  # Share of peak FLOPS a real task achieves
+  compute_max_power: 10    # W at full load
+  compute_idle_power: 2    # W when idle. Spent anyway, so only the difference is charged to a task
+
+tariff:                    # Any currency, per kWh
+  grid_import_price: 0.30  # Paid for energy taken from the grid
+  grid_export_price: 0.08  # Earned for energy fed into the grid, so the cost of using surplus yourself
+
+strategy:
+  forecast_uncertainty: 0.1  # Relative error of forecast generation per hour of lead
+  bid_markup: -0.10          # 0 = bid the true cost (the dominant strategy under VCG). 0.2 = ask 20% more, -0.1 = ask 10% less
+  max_bundle_size: 3         # Largest task combination to bid on (the number of bids grows as 2^n)
+
+auction:
+  auction_ip: localhost:8080
+  bundle_interval_min: 15  # Simulated minutes between mock auction bundles
+  seed: 0                  # Seed for the mock auction bundles
