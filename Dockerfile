@@ -12,12 +12,15 @@ RUN uv sync --no-dev --frozen
 FROM python:3.14-slim AS runtime
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
-COPY main.py simulator.py ./
+
+COPY main.py data_simulator.py simple_simulator.py ./
+COPY bidder ./bidder
+# All prepared datasets (aau, mexico, ...), selected at run time with --dataset or BIDDER_DATASET
 COPY data/processed ./data/processed
 
 RUN useradd --create-home --uid 10001 bidder
 USER 10001
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 BIDDER_DATASET=mexico
 
 ENTRYPOINT ["python", "main.py"]
-CMD ["simple"]
+CMD ["run-data", "--auction", "http", "--tick-seconds", "5"]
