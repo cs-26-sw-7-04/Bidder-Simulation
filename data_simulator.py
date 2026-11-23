@@ -6,9 +6,10 @@ from uuid import UUID
 from bidder.api import MAX_BUNDLES, AuctionStatus, BidRequest, ResultReport
 from bidder.auction import AuctionHouse, HttpAuctionHouse
 from bidder.config import Hardware, Strategy, Tariff
+from bidder.eventlog import emit
 from bidder.forecasting import SiteForecaster
 from bidder.ledger import Ledger
-from bidder.pricing import PricedBid, make_bids
+from bidder.pricing import PricedBid, combine_singles, make_bids, select_bundles
 from bidder.timeseries import CsvTimeSeries, HourlySeries
 
 
@@ -50,6 +51,7 @@ def data_simulator_start(dataset: str, house: AuctionHouse, simulation_speed: fl
     tick = timedelta(seconds=tick_seconds)
     current = None
     step = 0
+
     while max_steps is None or step < max_steps:
         step += 1
         data_object = get_current_data(internal_time, dataset, series)
@@ -85,8 +87,9 @@ def data_simulator_start(dataset: str, house: AuctionHouse, simulation_speed: fl
             bids = make_bids(auction.tasks, max(internal_time, auction.closes_at), ledger.busy_until, timeline, hw,
                              tariff, strategy)
             if len(bids) > MAX_BUNDLES:
-                print(f"  {len(bids)} bundles exceeds the house limit of {MAX_BUNDLES}, keeping the first {MAX_BUNDLES}")
-                bids = bids[:MAX_BUNDLES]
+                print(f"  {len(bids)} bundles exceeds the house limit of {MAX_BUNDLES}, keeping the singles and the cheapest combinations")
+                # Select the cheapest bundles per task, keeping the singles first so any task can still be won
+                bids = select_bundles(bids, MAX_BUNDLES)
             print(f"  Placing {len(bids)} bundles")
             for bid in bids:
                 print(f"    {bid.to_dict()}")
@@ -94,13 +97,21 @@ def data_simulator_start(dataset: str, house: AuctionHouse, simulation_speed: fl
                 continue
             if house.place_bid(auction.auction_id, BidRequest([b.to_request() for b in bids]), internal_time):
                 my_bids[auction.auction_id] = (auction.closes_at, bids)
+                emit("bid", auction_id=auction.auction_id, sim_time=internal_time, bundles=[
+                    {"tasks": b.task_ids, "ask": b.price, "true_cost": b.true_cost_units(tariff)} for b in bids])
             else:
                 print("  The house did not accept the bid")
 
         internal_time += tick
         for job in ledger.finish_jobs(internal_time):
-            for task_id in job.task_ids:
-                house.report_result(task_id, ResultReport(), internal_time)
+            # RESULT-REPORT (toggle): the real Kubernetes Job of a won task reports its own result, so reporting it
+            # here as well makes the second request fail with 403. Uncomment only with AH_DEPLOYER__NAME=log,
+            # where no Job runs and nothing else would move the task out of `executing`.
+            # for task_id in job.task_ids:
+            #     house.report_result(task_id, ResultReport(), internal_time)
+            emit("finish", tasks=job.task_ids, payment=job.payment, sim_start=job.start, sim_finish=job.finish,
+                 expected_cost=job.expected_cost / tariff.price_unit, realised_cost=job.cost / tariff.price_unit,
+                 energy_kwh=job.energy_kwh, grid_kwh=job.grid_kwh)
         if live:
             delay = (internal_time + house.offset - datetime.now(UTC)).total_seconds()
             time.sleep(max(0.0, delay))
@@ -127,13 +138,16 @@ def award_new_assignments(house: AuctionHouse, now: datetime, my_bids: dict[UUID
         task_ids = set(assignment.award.task_ids)
         payment = assignment.award.payment
         _, bids = my_bids.pop(assignment.auction_id, (None, []))
-        bid = next((b for b in bids if set(b.task_ids) == task_ids), None)
+        # Find the bid that matches the tasks won, or combine the singles if we never priced them together.
+        bid = next((b for b in bids if set(b.task_ids) == task_ids), None) or combine_singles(bids, task_ids)
         print(f"  [{now}] Won {len(task_ids)} tasks in auction {assignment.auction_id}, paid {payment} units "
               f"({tariff.to_currency(payment):.4f})")
         if bid is None:
             print("    No bid of ours matches the tasks won, so they are not scheduled")
             continue
         ledger.award(bid, payment)
+        emit("award", auction_id=assignment.auction_id, tasks=bid.task_ids, payment=payment, ask=bid.price,
+             true_cost=bid.true_cost_units(tariff), sim_start=bid.estimate.start, sim_finish=bid.estimate.finish)
     for auction_id in [a for a, (closes_at, _) in my_bids.items() if closes_at + timedelta(days=1) < now]:
         del my_bids[auction_id]
 

@@ -13,7 +13,7 @@ from datetime import datetime
 from itertools import combinations
 from uuid import UUID
 
-from .api import BidRequest, TaskOffer, BundleBid
+from .api import BundleBid, TaskOffer
 from .config import Hardware, Strategy, Tariff
 from .forecasting import Slot
 from .timeseries import HOUR
@@ -39,7 +39,12 @@ class PricedBid:
     estimate: Estimate
 
     def to_request(self) -> BundleBid:
+        """Convert this priced bid into an auction bundle."""
         return BundleBid(list(self.task_ids), self.price)
+
+    def true_cost_units(self, tariff: Tariff) -> float:
+        """The expected cost without markup, in auction price units: what the bundle is really worth to ask."""
+        return self.estimate.cost / tariff.price_unit
 
     def to_dict(self) -> dict:
         """Convert to a dict for JSON serialization, with the estimate broken out."""
@@ -123,3 +128,40 @@ def make_bids(
             price = tariff.to_units(est.cost * (1 + strategy.bid_markup))
             bids.append(PricedBid(tuple(task.task_id for task in ordered), price, est))
     return bids
+
+
+def select_bundles(bids: list[PricedBid], limit: int) -> list[PricedBid]:
+    """Keep at most `limit` bundles (the house's cap) without losing the combinatorial structure.
+
+    Every task keeps its single bundle first, so any task can still be won. The rest of the room goes to
+    combinations, cheapest per task first, since those are the ones that can beat the singles.
+    """
+    # If the number of bundles is already under the limit, return them all.
+    if len(bids) <= limit:
+        return bids
+    # Keeps single-task bids first, sorted by lowest price.
+    singles = sorted((b for b in bids if len(b.task_ids) == 1), key=lambda b: b.price)[:limit]
+    # Sorts multi-task bundles by price per task.
+    combos = sorted((b for b in bids if len(b.task_ids) > 1), key=lambda b: b.price / len(b.task_ids))
+    # Adds combinations until the limit is reached.
+    return singles + combos[:limit - len(singles)]
+
+
+def combine_singles(bids: list[PricedBid], task_ids: set[UUID]) -> PricedBid | None:
+    """A bundle made from the single-task bids, run back to back, for when the house awarded several tasks at once
+    that we never priced together (a per-task house assumes the costs of single tasks just add up)."""
+    singles = {b.task_ids[0]: b for b in bids if len(b.task_ids) == 1}
+    
+    if not task_ids or not task_ids <= singles.keys():
+        return None
+    
+    parts = [singles[t] for t in sorted(task_ids, key=lambda t: singles[t].estimate.finish)]
+    start = max(p.estimate.start for p in parts)
+    run_time = sum((p.estimate.finish - p.estimate.start for p in parts), start - start)
+    
+    estimate = Estimate(
+        cost=sum(p.estimate.cost for p in parts), energy_kwh=sum(p.estimate.energy_kwh for p in parts),
+        grid_kwh=sum(p.estimate.grid_kwh for p in parts), start=start, finish=start + run_time,
+    )
+
+    return PricedBid(tuple(p.task_ids[0] for p in parts), sum(p.price for p in parts), estimate)
