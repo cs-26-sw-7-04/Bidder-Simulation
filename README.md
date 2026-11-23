@@ -4,6 +4,9 @@
 uv sync
 ```
 
+
+> readme is proably out of date
+
 # Run a simple bidder
 
 ```bash
