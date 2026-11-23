@@ -13,7 +13,7 @@ from datetime import datetime
 from itertools import combinations
 from uuid import UUID
 
-from .api import BidRequest, TaskOffer
+from .api import BidRequest, TaskOffer, BundleBid
 from .config import Hardware, Strategy, Tariff
 from .forecasting import Slot
 from .timeseries import HOUR
@@ -38,9 +38,8 @@ class PricedBid:
     price: int
     estimate: Estimate
 
-    def to_request(self) -> BidRequest:
-        """Convert to a BidRequest, which is what the auction house sees."""
-        return BidRequest(list(self.task_ids), self.price)
+    def to_request(self) -> BundleBid:
+        return BundleBid(list(self.task_ids), self.price)
 
     def to_dict(self) -> dict:
         """Convert to a dict for JSON serialization, with the estimate broken out."""

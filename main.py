@@ -30,7 +30,8 @@ def main(argv: list[str] | None = None) -> int:
     ap_run_data = sub.add_parser("run-data", help="Run the bidder simulation with a dataset")
     ap_run_data.add_argument("--config", type=str, default=None, help="YAML file with any of the settings below (flags given here override it)")
     ap_run_data.add_argument("--dataset", type=str, choices=DATASETS, default=os.environ.get("BIDDER_DATASET", "mexico"), help="Which dataset to use for the simulation (env BIDDER_DATASET sets the default)")
-    ap_run_data.add_argument("--auction-ip", type=str, default="localhost:8080", help="host:port of the auction house (a leading http:// is accepted and removed)")
+    ap_run_data.add_argument("--auction-ip", "--auction-url", dest="auction_ip", type=str, default="localhost:7777",
+            help="host:port of the auction house (a leading http:// is accepted and removed)")
     ap_run_data.add_argument("--speed", type=float, default=1, help="Simulated seconds per real second (mock house only; the real house runs on wall-clock time)")
     ap_run_data.add_argument("--start-time", type=str, default=None, help="Which time to start the simulation at, in UTC format (YYYY-MM-DDTHH:MM:SSZ)")
     ap_run_data.add_argument("--compute-power", type=float, default=472, help="What compute power should be used? (GFLOPS) (62 for a Raspberry Pi 3, 472 for a Jetson Nano)")
@@ -49,8 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     ap_run_data.add_argument("--max-steps", type=int, default=None, help="Stop after this many steps")
     ap_run_data.add_argument("--auction", choices=["mock", "http"], default="http", help="Only http is available at the moment")
     ap_run_data.add_argument("--api-key", type=str, default=os.environ.get("AH_API_KEY"), help="API key for the auction house (header set by env AH_AUTH_HEADER, default X-API-Key)")
-    ap_run_data.add_argument("--auction-ip", "--auction-url", dest="auction_ip", type=str, default="localhost:7777",
-                             help="host:port of the auction house (a leading http:// is accepted and removed)")
+    
     # Not used while there is no mock house. Kept so existing config files still parse
     ap_run_data.add_argument("--bundle-interval-min", type=float, default=15, help="Simulated minutes between mock auctions")
     ap_run_data.add_argument("--seed", type=int, default=0, help="Seed for the mock auctions")

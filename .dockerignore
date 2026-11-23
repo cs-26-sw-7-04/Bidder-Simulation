@@ -8,4 +8,4 @@ chart
 data/*
 !data/processed
 data/processed/*
-!data/processed/*.parquet
+!data/processed/*.csv
