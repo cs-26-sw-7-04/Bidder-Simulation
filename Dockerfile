@@ -15,6 +15,8 @@ COPY --from=builder /app/.venv /app/.venv
 
 COPY main.py data_simulator.py simple_simulator.py ./
 COPY bidder ./bidder
+# Bidder configs, so a bidder can be started with --config=configs/...
+COPY configs ./configs
 # All prepared datasets (aau, mexico, ...), selected at run time with --dataset or BIDDER_DATASET
 COPY data/processed ./data/processed
 
