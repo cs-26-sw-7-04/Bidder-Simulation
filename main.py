@@ -4,7 +4,6 @@ import sys
 from datetime import timedelta
 
 import data_simulator
-import simple_simulator
 from bidder.auction import HttpAuctionHouse
 from bidder.config import Hardware, Strategy, Tariff
 from bidder.config_file import yaml_to_flags
@@ -84,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "run-simple":
         print(f"Running simple simulation with power generation: {args.power_generation}, power consumption: {args.power_consumption}, compute: {args.compute}, compute consumption: {args.compute_consumption}, auction IP: {args.auction_ip}, grid price: {args.grid_price}")
+        import simple_simulator  # not in the repo or the image; imported here so run-data still starts
         simple_simulator.simple_simulator_start(args.power_generation, args.power_consumption, args.compute, args.auction_ip, args.compute_consumption, args.grid_price, args.api_key)
         return 0
 

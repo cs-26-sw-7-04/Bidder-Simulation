@@ -13,7 +13,7 @@ FROM python:3.14-slim AS runtime
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 
-COPY main.py data_simulator.py simple_simulator.py ./
+COPY main.py data_simulator.py ./
 COPY bidder ./bidder
 # Bidder configs, so a bidder can be started with --config=configs/...
 COPY configs ./configs
