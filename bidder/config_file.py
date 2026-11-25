@@ -7,7 +7,7 @@ import yaml
 
 
 def yaml_to_flags(path: str) -> list[str]:
-    """`tariff: {grid_import_price: 0.3}` becomes `["--grid-import-price", "0.3"]`.
+    """`strategy: {bid_markup: 0.2}` becomes `["--bid-markup", "0.2"]`.
 
     Sections only group settings for readability; top-level settings work too. `null` keeps the default.
     """

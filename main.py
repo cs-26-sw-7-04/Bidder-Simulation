@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import data_simulator
 from bidder.auction import HttpAuctionHouse
-from bidder.config import Hardware, Strategy, Tariff
+from bidder.config import CostModel, Hardware, Strategy
 from bidder.config_file import yaml_to_flags
 from bidder.timeseries import parse_utc
 
@@ -16,15 +16,6 @@ def main(argv: list[str] | None = None) -> int:
     print("Hello from bidder-simulation!")
     ap = argparse.ArgumentParser(description="Bidder Simulation")
     sub = ap.add_subparsers(dest="cmd", required=True)
-
-    ap_run_simple = sub.add_parser("run-simple", help="Run the bidder simulation with a preset")
-    ap_run_simple.add_argument("--power-generation", type=int, default=10, help="What power generation is currently active (Wh)")
-    ap_run_simple.add_argument("--power-consumption", type=int, default=10, help="What power consumption is currently active (Wh)")
-    ap_run_simple.add_argument("--compute", type=int, default=1, help="What compute power should be used? (to be determined what unit)")
-    ap_run_simple.add_argument("--compute-consumption", type=int, default=1, help="What compute consumption is currently active (Wh)")
-    ap_run_simple.add_argument("--auction-ip", type=str, default="localhost:8080", help="Which IP address the auction server is running on")
-    ap_run_simple.add_argument("--grid-price", type=float, default=1.0, help="Price per Wh")
-    ap_run_simple.add_argument("--api-key", type=str, default=os.environ.get("AH_API_KEY", "k-bob"), help="Bidder API key")
 
     ap_run_data = sub.add_parser("run-data", help="Run the bidder simulation with a dataset")
     ap_run_data.add_argument("--config", type=str, default=None, help="YAML file with any of the settings below (flags given here override it)")
@@ -37,9 +28,8 @@ def main(argv: list[str] | None = None) -> int:
     ap_run_data.add_argument("--compute-max-power", type=float, default=10, help="What is the power consumption of max usage of compute power? (W)")
     ap_run_data.add_argument("--compute-idle-power", type=float, default=2, help="Power consumption when idle (W), spent whether or not a task runs")
     ap_run_data.add_argument("--compute-efficiency", type=float, default=0.5, help="Share of peak FLOPS a real task achieves")
-    ap_run_data.add_argument("--grid-import-price", type=float, default=0.30, help="Price per kWh taken from the grid")
-    ap_run_data.add_argument("--grid-export-price", type=float, default=0.08, help="Price per kWh fed into the grid (the value of using surplus yourself)")
-    ap_run_data.add_argument("--price-unit", type=float, default=1e-6, help="Currency per unit of the auction's integer prices")
+    ap_run_data.add_argument("--price-unit", type=float, default=1 / 300_000, help="kWh of grid energy per unit of the auction's integer prices (bids are the expected grid import)")
+    ap_run_data.add_argument("--operational-cost", type=float, default=0, help="Cost per estimated minute of runtime for everything that isn't electricity (wear, maintenance, ...), in auction price units")
     ap_run_data.add_argument("--forecast-uncertainty", type=float, default=0.1, help="Relative error of forecast generation per hour of lead")
     ap_run_data.add_argument("--bid-markup", type=float, default=0, help="Markup on the true cost (0 = truthful, the dominant strategy under VCG)")
     ap_run_data.add_argument("--max-bundle-size", type=int, default=3, help="Largest task combination to bid on")
@@ -73,18 +63,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Running data simulation with dataset: {args.dataset}, auction house: {host}, tick: {args.tick_seconds}s")
         start_time = parse_utc(args.start_time) if args.start_time else None
         hw = Hardware(args.compute_power, args.compute_efficiency, args.compute_max_power, args.compute_idle_power)
-        tariff = Tariff(args.grid_import_price, args.grid_export_price, args.price_unit)
+        costs = CostModel(args.price_unit, args.operational_cost)
         strategy = Strategy(args.forecast_uncertainty, args.bid_markup, args.max_bundle_size)
         house = HttpAuctionHouse(host, args.api_key)
-        data_simulator.data_simulator_start(args.dataset, house, args.speed, start_time, hw, tariff, strategy,
+        data_simulator.data_simulator_start(args.dataset, house, args.speed, start_time, hw, costs, strategy,
                                             args.tick_seconds, args.warmup_hours, args.max_steps,
                                             args.horizon_hours)
-        return 0
-
-    if args.cmd == "run-simple":
-        print(f"Running simple simulation with power generation: {args.power_generation}, power consumption: {args.power_consumption}, compute: {args.compute}, compute consumption: {args.compute_consumption}, auction IP: {args.auction_ip}, grid price: {args.grid_price}")
-        import simple_simulator  # not in the repo or the image; imported here so run-data still starts
-        simple_simulator.simple_simulator_start(args.power_generation, args.power_consumption, args.compute, args.auction_ip, args.compute_consumption, args.grid_price, args.api_key)
         return 0
 
     if args.cmd == "prepare-data":

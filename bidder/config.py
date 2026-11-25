@@ -1,9 +1,11 @@
-"""The bidder's hardware, electricity prices and bidding strategy."""
+"""The bidder's hardware, cost model and bidding strategy."""
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
 from datetime import timedelta
+
+MINUTE = timedelta(minutes=1)
 
 
 @dataclass(frozen=True)
@@ -30,27 +32,23 @@ class Hardware:
 
 
 @dataclass(frozen=True)
-class Tariff:
-    """How much the site pays for grid energy and earns for exporting surplus generation."""
-    import_price: float  # Paid per kWh taken from the grid
-    export_price: float  # Earned per kWh fed into the grid, so the price of using surplus generation yourself
+class CostModel:
+    """What running tasks costs the bidder, in the auction's integer price units.
 
-    # This is the unit of price used in the auction. The auction's integer prices are multiplied by this to get a currency amount.
-    price_unit: float = 1e-6  # Currency per unit of the auction's integer prices
+    The cost is the grid energy the tasks import, plus a fixed operational cost (wear, maintenance and other costs
+    that aren't electricity) for every minute they run.
+    """
+    kwh_per_unit: float = 1 / 300_000    # kWh of grid energy per unit of the auction's integer prices
+    operational_cost_per_min: float = 0  # Auction price units per minute of runtime, for costs that aren't electricity
 
-    def to_units(self, amount: float) -> int:
-        """Currency to auction price units, rounded up so an ask never falls below the cost."""
-        return math.ceil(round(amount / self.price_unit, 9))
+    def cost(self, grid_kwh: float, runtime: timedelta) -> float:
+        """The cost of importing `grid_kwh` and running for `runtime`, in auction price units (not rounded)."""
+        return grid_kwh / self.kwh_per_unit + self.operational_cost_per_min * runtime / MINUTE
 
-    def to_currency(self, units: int) -> float:
-        """Auction price units to currency, rounded to avoid floating point artifacts."""
-        return units * self.price_unit
-
-    def charge(self, energy_kwh: float, surplus_kwh: float) -> tuple[float, float]:
-        """Price energy that is taken from the surplus first and from the grid after. Returns (cost, imported kWh)."""
-        from_surplus = min(energy_kwh, max(surplus_kwh, 0))
-        imported = energy_kwh - from_surplus
-        return from_surplus * self.export_price + imported * self.import_price, imported
+    @staticmethod
+    def to_units(cost: float) -> int:
+        """A cost to an integer auction price, rounded up so an ask never falls below the cost."""
+        return math.ceil(round(cost, 9))
 
 
 @dataclass(frozen=True)

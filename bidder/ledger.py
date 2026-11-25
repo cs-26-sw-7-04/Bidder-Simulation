@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
-from .config import Hardware, Tariff
-from .pricing import PricedBid
+from .config import CostModel, Hardware
+from .pricing import PricedBid, grid_import
 from .timeseries import HOUR
 
 
@@ -17,27 +17,26 @@ class Job:
     start: datetime
     finish: datetime
     payment: int  # Auction price units
-    expected_cost: float
+    expected_cost: float  # Auction price units
     energy_kwh: float = 0.0
     grid_kwh: float = 0.0
-    cost: float = 0.0
 
 
 @dataclass
 class Ledger:
-    """What the bidder has committed to, and what that has earned and cost so far."""
+    """What the bidder has committed to, and what that has earned and cost so far (in auction price units)."""
 
     hw: Hardware
-    tariff: Tariff
+    costs: CostModel
     busy_until: datetime
     jobs: list[Job] = field(default_factory=list)
     revenue: float = 0.0
-    energy_cost: float = 0.0
+    cost: float = 0.0
     finished: int = 0
 
     def award(self, bid: PricedBid, payment: int) -> None:
         est = bid.estimate
-        self.jobs.append(Job(bid.task_ids, est.start, est.finish, payment, est.cost))
+        self.jobs.append(Job(bid.task_ids, est.start, est.finish, payment, bid.true_cost_units(self.costs)))
         self.busy_until = max(self.busy_until, est.finish)
 
     def account(self, start: datetime, end: datetime, row: dict | None) -> None:
@@ -49,10 +48,12 @@ class Ledger:
                 continue
             dt_h = (b - a) / HOUR
             energy = self.hw.marginal_kw * dt_h
-            cost, imported = self.tariff.charge(energy, surplus_kw * dt_h)
             job.energy_kwh += energy
-            job.grid_kwh += imported
-            job.cost += cost
+            job.grid_kwh += grid_import(energy, surplus_kw * dt_h)
+
+    def realised_cost(self, job: Job) -> float:
+        """What the job actually cost, in auction price units: the measured grid import plus the operational cost."""
+        return self.costs.cost(job.grid_kwh, job.finish - job.start)
 
     def finish_jobs(self, now: datetime) -> list[Job]:
         """Settle the jobs that are done by `now` and return them, so their results can be reported."""
@@ -60,12 +61,12 @@ class Ledger:
         for job in done:
             self.jobs.remove(job)
             self.finished += 1
-            paid = self.tariff.to_currency(job.payment)
-            self.revenue += paid  # Paid on completion
-            self.energy_cost += job.cost
+            cost = self.realised_cost(job)
+            self.revenue += job.payment  # Paid on completion
+            self.cost += cost
             print(
-                f"[{now}] Finished tasks {[str(t) for t in job.task_ids]}: paid {paid:.4f} ({job.payment} units), energy {job.energy_kwh:.4f} kWh "
-                f"({job.grid_kwh:.4f} from grid), cost {job.cost:.4f} (expected {job.expected_cost:.4f}). "
-                f"Total profit {self.revenue - self.energy_cost:.4f} over {self.finished} jobs"
+                f"[{now}] Finished tasks {[str(t) for t in job.task_ids]}: paid {job.payment} units, "
+                f"energy {job.energy_kwh:.6f} kWh ({job.grid_kwh:.6f} from grid), cost {cost:.1f} units "
+                f"(expected {job.expected_cost:.1f}). Total profit {self.revenue - self.cost:.1f} units over {self.finished} jobs"
             )
         return done

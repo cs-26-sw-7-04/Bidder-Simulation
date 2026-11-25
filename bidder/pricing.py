@@ -1,9 +1,9 @@
 """Prices tasks against the forecast surplus and turns them into bids.
 
 The auction house runs a VCG reverse auction: the bidder is paid for completing tasks, and asking
-for its true cost is the dominant strategy. So the bid price is the expected marginal energy cost
-of running the tasks, priced against the site's forecast power surplus (energy that would otherwise
-be exported is cheap, grid energy is not).
+for its true cost is the dominant strategy. So the bid price is the expected grid energy needed to
+run the tasks, given the site's forecast power surplus (energy from the surplus is free, only the
+energy imported from the grid counts), plus an operational cost per minute of runtime.
 """
 
 from __future__ import annotations
@@ -14,18 +14,22 @@ from itertools import combinations
 from uuid import UUID
 
 from .api import BundleBid, TaskOffer
-from .config import Hardware, Strategy, Tariff
+from .config import CostModel, Hardware, Strategy
 from .forecasting import Slot
 from .timeseries import HOUR
+
+
+def grid_import(energy_kwh: float, surplus_kwh: float) -> float:
+    """The part of `energy_kwh` that has to come from the grid, when the surplus is used first."""
+    return energy_kwh - min(energy_kwh, max(surplus_kwh, 0))
 
 
 @dataclass(frozen=True)
 class Estimate:
     """The expected cost of running a task combination, and when it would run."""
 
-    cost: float
     energy_kwh: float
-    grid_kwh: float  # Expected share of the energy that has to be imported
+    grid_kwh: float  # Expected share of the energy that has to be imported. This is the cost
     start: datetime
     finish: datetime
 
@@ -42,9 +46,10 @@ class PricedBid:
         """Convert this priced bid into an auction bundle."""
         return BundleBid(list(self.task_ids), self.price)
 
-    def true_cost_units(self, tariff: Tariff) -> float:
+    def true_cost_units(self, costs: CostModel) -> float:
         """The expected cost without markup, in auction price units: what the bundle is really worth to ask."""
-        return self.estimate.cost / tariff.price_unit
+        e = self.estimate
+        return costs.cost(e.grid_kwh, e.finish - e.start)
 
     def to_dict(self) -> dict:
         """Convert to a dict for JSON serialization, with the estimate broken out."""
@@ -64,7 +69,6 @@ def expected_cost(
     start: datetime,
     timeline: list[Slot],
     hw: Hardware,
-    tariff: Tariff,
     uncertainty: float,
 ) -> Estimate | None:
     """Price running `tasks` back to back from `start`. None if a deadline is missed or the forecast runs out."""
@@ -77,9 +81,9 @@ def expected_cost(
     if not timeline or finish > timeline[-1].end:
         return None
 
-    # Grid cost is convex in the surplus (a shortfall costs more than an equal excess saves),
+    # Grid import is convex in the surplus (a shortfall costs more than an equal excess saves),
     # so average a low, mid and high generation scenario instead of pricing the mid one only
-    cost = grid_kwh = 0.0
+    grid_kwh = 0.0
     for z, weight in ((-1, 0.25), (0, 0.5), (1, 0.25)):
         for slot in timeline:
             # Tasks run back to back, so their combined overlap with the slot is one interval
@@ -90,11 +94,9 @@ def expected_cost(
             energy = hw.marginal_kw * dt_h
             scale = max(-1.0, min(1.0, z * uncertainty * slot.lead_h))
             surplus = slot.surplus_kw + scale * slot.fc_gen_kw
-            slot_cost, imported = tariff.charge(energy, surplus * dt_h)
-            cost += weight * slot_cost
-            grid_kwh += weight * imported
+            grid_kwh += weight * grid_import(energy, surplus * dt_h)
     energy_kwh = hw.marginal_kw * (finish - start) / HOUR
-    return Estimate(cost, energy_kwh, grid_kwh, start, finish)
+    return Estimate(energy_kwh, grid_kwh, start, finish)
 
 
 def make_bids(
@@ -103,7 +105,7 @@ def make_bids(
     busy_until: datetime,
     timeline: list[Slot],
     hw: Hardware,
-    tariff: Tariff,
+    costs: CostModel,
     strategy: Strategy,
 ) -> list[PricedBid]:
     """One bid per task combination that fits its deadlines.
@@ -121,11 +123,12 @@ def make_bids(
                 combo, key=lambda task: task.deadline
             )  # Earliest deadline first
             est = expected_cost(
-                ordered, start, timeline, hw, tariff, strategy.forecast_uncertainty
+                ordered, start, timeline, hw, strategy.forecast_uncertainty
             )
             if est is None:
                 continue
-            price = tariff.to_units(est.cost * (1 + strategy.bid_markup))
+            true_cost = costs.cost(est.grid_kwh, est.finish - est.start)
+            price = costs.to_units(true_cost * (1 + strategy.bid_markup))
             bids.append(PricedBid(tuple(task.task_id for task in ordered), price, est))
     return bids
 
@@ -160,7 +163,7 @@ def combine_singles(bids: list[PricedBid], task_ids: set[UUID]) -> PricedBid | N
     run_time = sum((p.estimate.finish - p.estimate.start for p in parts), start - start)
     
     estimate = Estimate(
-        cost=sum(p.estimate.cost for p in parts), energy_kwh=sum(p.estimate.energy_kwh for p in parts),
+        energy_kwh=sum(p.estimate.energy_kwh for p in parts),
         grid_kwh=sum(p.estimate.grid_kwh for p in parts), start=start, finish=start + run_time,
     )
 

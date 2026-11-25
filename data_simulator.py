@@ -5,7 +5,7 @@ from uuid import UUID
 
 from bidder.api import MAX_BUNDLES, AuctionStatus, BidRequest, ResultReport
 from bidder.auction import AuctionHouse, HttpAuctionHouse
-from bidder.config import Hardware, Strategy, Tariff
+from bidder.config import CostModel, Hardware, Strategy
 from bidder.eventlog import emit
 from bidder.forecasting import SiteForecaster
 from bidder.ledger import Ledger
@@ -14,7 +14,7 @@ from bidder.timeseries import CsvTimeSeries, HourlySeries
 
 
 def data_simulator_start(dataset: str, house: AuctionHouse, simulation_speed: float,
-                         simulation_start_point: datetime | None, hw: Hardware, tariff: Tariff, strategy: Strategy,
+                         simulation_start_point: datetime | None, hw: Hardware, costs: CostModel, strategy: Strategy,
                          tick_seconds: float = 60, warmup_hours: float = 168, max_steps: int | None = None,
                          horizon_hours: float = 12) -> None:
     print("Running data simulation...")
@@ -44,7 +44,7 @@ def data_simulator_start(dataset: str, house: AuctionHouse, simulation_speed: fl
     print(f"Starting at {internal_time}. Learned: pv {forecaster.k_pv} kW per W/m2, wind {forecaster.k_wind} kW per (m/s)^3 "
           f"(cap {forecaster.wind_cap_kw:.1f} kW), load profile for {len(forecaster.load_profile)} hours of day")
 
-    ledger = Ledger(hw, tariff, busy_until=internal_time)
+    ledger = Ledger(hw, costs, busy_until=internal_time)
     seen_auctions = set()
     my_bids: dict[UUID, tuple[datetime, list[PricedBid]]] = {}  # Closing time and bids placed, per auction
     seen_assignments: set[UUID] = set()  # Auctions whose award has been taken on
@@ -65,7 +65,7 @@ def data_simulator_start(dataset: str, house: AuctionHouse, simulation_speed: fl
         ledger.account(internal_time, internal_time + tick, current)
 
         # Take on what was won first, so new bids are priced against the updated schedule
-        award_new_assignments(house, internal_time, my_bids, seen_assignments, ledger, tariff)
+        award_new_assignments(house, internal_time, my_bids, seen_assignments, ledger, costs)
 
         # Bid on auctions that haven't been bid on previously
         for auction in house.list_auctions(internal_time):
@@ -85,7 +85,7 @@ def data_simulator_start(dataset: str, house: AuctionHouse, simulation_speed: fl
 
             # Nothing can start before the auction clears
             bids = make_bids(auction.tasks, max(internal_time, auction.closes_at), ledger.busy_until, timeline, hw,
-                             tariff, strategy)
+                             costs, strategy)
             if len(bids) > MAX_BUNDLES:
                 print(f"  {len(bids)} bundles exceeds the house limit of {MAX_BUNDLES}, keeping the singles and the cheapest combinations")
                 # Select the cheapest bundles per task, keeping the singles first so any task can still be won
@@ -98,7 +98,7 @@ def data_simulator_start(dataset: str, house: AuctionHouse, simulation_speed: fl
             if house.place_bid(auction.auction_id, BidRequest([b.to_request() for b in bids]), internal_time):
                 my_bids[auction.auction_id] = (auction.closes_at, bids)
                 emit("bid", auction_id=auction.auction_id, sim_time=internal_time, bundles=[
-                    {"tasks": b.task_ids, "ask": b.price, "true_cost": b.true_cost_units(tariff)} for b in bids])
+                    {"tasks": b.task_ids, "ask": b.price, "true_cost": b.true_cost_units(costs)} for b in bids])
             else:
                 print("  The house did not accept the bid")
 
@@ -110,7 +110,7 @@ def data_simulator_start(dataset: str, house: AuctionHouse, simulation_speed: fl
             # for task_id in job.task_ids:
             #     house.report_result(task_id, ResultReport(), internal_time)
             emit("finish", tasks=job.task_ids, payment=job.payment, sim_start=job.start, sim_finish=job.finish,
-                 expected_cost=job.expected_cost / tariff.price_unit, realised_cost=job.cost / tariff.price_unit,
+                 expected_cost=job.expected_cost, realised_cost=ledger.realised_cost(job),
                  energy_kwh=job.energy_kwh, grid_kwh=job.grid_kwh)
         if live:
             delay = (internal_time + house.offset - datetime.now(UTC)).total_seconds()
@@ -118,14 +118,14 @@ def data_simulator_start(dataset: str, house: AuctionHouse, simulation_speed: fl
         elif simulation_speed > 0:
             time.sleep(tick_seconds / simulation_speed)
 
-    print(f"\nDone at {internal_time}: revenue {ledger.revenue:.4f}, energy cost {ledger.energy_cost:.4f} "
+    print(f"\nDone at {internal_time}: revenue {ledger.revenue} units, cost {ledger.cost:.1f} units "
           f"over {ledger.finished} finished jobs ({len(ledger.jobs)} still running)")
     series.close()
     hourly.close()
 
 
 def award_new_assignments(house: AuctionHouse, now: datetime, my_bids: dict[UUID, tuple[datetime, list[PricedBid]]],
-                          seen: set[UUID], ledger: Ledger, tariff: Tariff) -> None:
+                          seen: set[UUID], ledger: Ledger, costs: CostModel) -> None:
     """Match each newly won auction to the bundle we bid, and put its tasks on the schedule.
 
     The house returns one assignment per auction, with the total payment for all its tasks. Bids on auctions closed
@@ -140,14 +140,13 @@ def award_new_assignments(house: AuctionHouse, now: datetime, my_bids: dict[UUID
         _, bids = my_bids.pop(assignment.auction_id, (None, []))
         # Find the bid that matches the tasks won, or combine the singles if we never priced them together.
         bid = next((b for b in bids if set(b.task_ids) == task_ids), None) or combine_singles(bids, task_ids)
-        print(f"  [{now}] Won {len(task_ids)} tasks in auction {assignment.auction_id}, paid {payment} units "
-              f"({tariff.to_currency(payment):.4f})")
+        print(f"  [{now}] Won {len(task_ids)} tasks in auction {assignment.auction_id}, paid {payment} units")
         if bid is None:
             print("    No bid of ours matches the tasks won, so they are not scheduled")
             continue
         ledger.award(bid, payment)
         emit("award", auction_id=assignment.auction_id, tasks=bid.task_ids, payment=payment, ask=bid.price,
-             true_cost=bid.true_cost_units(tariff), sim_start=bid.estimate.start, sim_finish=bid.estimate.finish)
+             true_cost=bid.true_cost_units(costs), sim_start=bid.estimate.start, sim_finish=bid.estimate.finish)
     for auction_id in [a for a, (closes_at, _) in my_bids.items() if closes_at + timedelta(days=1) < now]:
         del my_bids[auction_id]
 
