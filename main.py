@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     ap_run_data.add_argument("--compute-idle-power", type=float, default=2, help="Power consumption when idle (W), spent whether or not a task runs")
     ap_run_data.add_argument("--compute-efficiency", type=float, default=0.5, help="Share of peak FLOPS a real task achieves")
     ap_run_data.add_argument("--price-unit", type=float, default=1 / 300_000, help="kWh of grid energy per unit of the auction's integer prices (bids are the expected grid import)")
-    ap_run_data.add_argument("--operational-cost", type=float, default=0, help="Cost per estimated minute of runtime for everything that isn't electricity (wear, maintenance, ...), in auction price units")
+    ap_run_data.add_argument("--operational-cost", type=float, default=0.1, help="Cost per estimated minute of runtime for everything that isn't electricity (wear, maintenance, ...), in auction price units")
     ap_run_data.add_argument("--forecast-uncertainty", type=float, default=0.1, help="Relative error of forecast generation per hour of lead")
     ap_run_data.add_argument("--bid-markup", type=float, default=0, help="Markup on the true cost (0 = truthful, the dominant strategy under VCG)")
     ap_run_data.add_argument("--max-bundle-size", type=int, default=3, help="Largest task combination to bid on")
