@@ -70,13 +70,16 @@ def expected_cost(
     timeline: list[Slot],
     hw: Hardware,
     uncertainty: float,
+    check_deadlines: bool = True,
 ) -> Estimate | None:
-    """Price running `tasks` back to back from `start`. None if a deadline is missed or the forecast runs out."""
+    """Price running `tasks` back to back from `start`. None if a deadline is missed or the forecast runs out.
+
+    With `check_deadlines=False` a missed deadline is priced anyway (see `missed_deadline`)."""
 
     finish = start
     for task in tasks:
         finish += hw.runtime(task.resources.flops)
-        if finish > task.deadline:
+        if check_deadlines and finish > task.deadline:
             return None
     if not timeline or finish > timeline[-1].end:
         return None
@@ -150,21 +153,53 @@ def select_bundles(bids: list[PricedBid], limit: int) -> list[PricedBid]:
     return singles + combos[:limit - len(singles)]
 
 
-def combine_singles(bids: list[PricedBid], task_ids: set[UUID]) -> PricedBid | None:
-    """A bundle made from the single-task bids, run back to back, for when the house awarded several tasks at once
-    that we never priced together (a per-task house assumes the costs of single tasks just add up)."""
+def missed_deadline(tasks: list[TaskOffer], start: datetime, hw: Hardware) -> bool:
+    """Whether running `tasks` back to back from `start`, in this order, finishes any of them after its deadline."""
+    finish = start
+    for task in tasks:
+        finish += hw.runtime(task.resources.flops)
+        if finish > task.deadline:
+            return True
+    return False
+
+
+def combine_singles(
+    bids: list[PricedBid],
+    task_ids: set[UUID],
+    offers: dict[UUID, TaskOffer] | None = None,
+    start: datetime | None = None,
+    timeline: list[Slot] | None = None,
+    hw: Hardware | None = None,
+    uncertainty: float = 0.0,
+) -> tuple[PricedBid | None, bool]:
+    """A bid for several tasks won together that were never priced together (a per-task house assumes the costs of
+    single tasks just add up). Returns the bid and whether running the tasks back to back misses a deadline.
+
+    The price is the sum of the single asks, since that is what the house was told. Given the offers, the start and
+    the timeline the bids were priced against, the estimate is priced again for the whole set, run back to back
+    earliest deadline first: later tasks then start later, possibly outside a surplus window, so the cost does not
+    simply add up. Without them, or past the end of the forecast, the single estimates are added up instead.
+    """
     singles = {b.task_ids[0]: b for b in bids if len(b.task_ids) == 1}
-    
     if not task_ids or not task_ids <= singles.keys():
-        return None
-    
+        return None, False
+    price = sum(singles[t].price for t in task_ids)
+
+    if offers is not None and start is not None and timeline and hw is not None and task_ids <= offers.keys():
+        ordered = sorted((offers[t] for t in task_ids), key=lambda task: task.deadline)
+        late = missed_deadline(ordered, start, hw)
+        estimate = expected_cost(ordered, start, timeline, hw, uncertainty, check_deadlines=False)
+        if estimate is not None:
+            return PricedBid(tuple(task.task_id for task in ordered), price, estimate), late
+    else:
+        late = False
+
+    # Fallback: the single estimates added up, run back to back from the earliest start
     parts = [singles[t] for t in sorted(task_ids, key=lambda t: singles[t].estimate.finish)]
-    start = max(p.estimate.start for p in parts)
-    run_time = sum((p.estimate.finish - p.estimate.start for p in parts), start - start)
-    
+    first = min(p.estimate.start for p in parts)
+    run_time = sum((p.estimate.finish - p.estimate.start for p in parts), first - first)
     estimate = Estimate(
         energy_kwh=sum(p.estimate.energy_kwh for p in parts),
-        grid_kwh=sum(p.estimate.grid_kwh for p in parts), start=start, finish=start + run_time,
+        grid_kwh=sum(p.estimate.grid_kwh for p in parts), start=first, finish=first + run_time,
     )
-
-    return PricedBid(tuple(p.task_ids[0] for p in parts), sum(p.price for p in parts), estimate)
+    return PricedBid(tuple(p.task_ids[0] for p in parts), price, estimate), late
