@@ -1,5 +1,5 @@
 # Example config for: uv run main.py run-data --config configs/example.yaml
-# Keys match the run-data flags with underscores (grid_import_price = --grid-import-price). Leave a setting out or set
+# Keys match the run-data flags with underscores (bid_markup = --bid-markup). Leave a setting out or set
 # it to null to use its default. Flags given on the command line override this file.
 
 simulation:
@@ -16,10 +16,9 @@ hardware:                  # A Jetson Nano
   compute_max_power: 10    # W at full load
   compute_idle_power: 2    # W when idle. Spent anyway, so only the difference is charged to a task
 
-tariff:                    # Any currency, per kWh
-  grid_import_price: 0.30  # Paid for energy taken from the grid
-  grid_export_price: 0.08  # Earned for energy fed into the grid, so the cost of using surplus yourself
-  price_unit: 0.000001     # Currency per unit of the auction's integer prices (bids, budgets, payments)
+costs:
+  price_unit: 3.3333333333333333e-06  # kWh of grid energy per unit of the auction's integer prices (bids, budgets, payments)
+  operational_cost: 0      # Auction price units per estimated minute of runtime, for costs that aren't electricity
 
 strategy:
   forecast_uncertainty: 0.1  # Relative error of forecast generation per hour of lead

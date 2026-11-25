@@ -1,5 +1,5 @@
 # Config for: uv run main.py run-data --config configs/underbid_bidders/0.10_underbid_aau.yaml
-# Keys match the run-data flags with underscores (grid_import_price = --grid-import-price). Leave a setting out or set
+# Keys match the run-data flags with underscores (bid_markup = --bid-markup). Leave a setting out or set
 # it to null to use its default. Flags given on the command line override this file.
 
 simulation:
@@ -15,10 +15,6 @@ hardware:                  # A Raspberry Pi 3
   compute_efficiency: 0.5  # Share of peak FLOPS a real task achieves
   compute_max_power: 10    # W at full load
   compute_idle_power: 2    # W when idle. Spent anyway, so only the difference is charged to a task
-
-tariff:                    # Any currency, per kWh
-  grid_import_price: 0.30  # Paid for energy taken from the grid
-  grid_export_price: 0.08  # Earned for energy fed into the grid, so the cost of using surplus yourself
 
 strategy:
   forecast_uncertainty: 0.1  # Relative error of forecast generation per hour of lead
