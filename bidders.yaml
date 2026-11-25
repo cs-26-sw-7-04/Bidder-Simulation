@@ -1,0 +1,28 @@
+defaults:
+  image: bidder:dev
+  houseUrl: http://auction-house.auction.svc.cluster.local:7777
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 512Mi}
+
+bidders:
+  - name: alice
+    apiKey: alice-key
+    nodeSelector: {auction/bidder: alice}
+    args: [run-data, --dataset=mexico, --tick-seconds=5, --start-time=2023-07-24T00:00:00Z]
+  - name: bob
+    apiKey: bob-key
+    nodeSelector: {auction/bidder: bob}
+    args: [run-data, --dataset=mexico, --tick-seconds=5, --start-time=2023-07-25T00:00:00Z]
+  - name: carol
+    apiKey: carol-key
+    nodeSelector: {auction/bidder: carol}
+    args: [run-data, --dataset=aau, --tick-seconds=5, --start-time=2026-10-07T00:00:00Z]
+  - name: dave
+    apiKey: dave-key
+    nodeSelector: {auction/bidder: dave}
+    args: [run-data, --dataset=aau, --tick-seconds=5, --start-time=2026-10-08T00:00:00Z]
+  - name: eli
+    apiKey: eli-key
+    nodeSelector: {auction/bidder: eli}
+    args: [run-data, --dataset=mexico, --tick-seconds=5, --start-time=2023-07-26T00:00:00Z]

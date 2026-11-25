@@ -1,0 +1,11 @@
+.git
+.venv
+__pycache__
+*.pyc
+datasets
+chart
+.env
+data/*
+!data/processed
+data/processed/*
+!data/processed/*.csv

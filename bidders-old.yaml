@@ -1,0 +1,23 @@
+defaults:
+  image: bidder:1.0
+  network: k3d-auction                      # the auction cluster's Docker network
+  replicas: 1
+  env:
+    TARGET_URL: http://k3d-auction-serverlb # how bidders reach the auction
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits:   { cpu: 500m, memory: 256Mi }
+# lave ny cluster af en bidder ved at tilføjer en ny bidder til denne yaml file.
+bidders:
+  - name: aggressive
+    env:
+      STRATEGY: aggressive
+      MAX_BUDGET: 5000
+    resources:
+      requests: { cpu: 200m, memory: 128Mi }
+      limits:   { cpu: 1,    memory: 256Mi }
+
+  - name: cautious
+    env:
+      STRATEGY: cautious
+      MAX_BUDGET: 800

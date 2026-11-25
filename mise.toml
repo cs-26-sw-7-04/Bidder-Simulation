@@ -1,0 +1,3 @@
+[tools]
+k3d = "latest"
+python = "3.14"

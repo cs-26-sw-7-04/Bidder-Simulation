@@ -1,0 +1,11 @@
+"""Machine-readable event lines for the experiment analysis.
+
+The house only sees a bidder's asks. The true cost lives here, so each bid, award and finished job is written to stdout as one `BIDLOG {json}` line, which `kubectl logs deploy/bidder-<name>` collects. Prices are in auction units.
+"""
+import json
+
+PREFIX = "BIDLOG "
+
+
+def emit(event: str, **fields) -> None:
+    print(PREFIX + json.dumps({"event": event, **fields}, default=str, separators=(",", ":")), flush=True)

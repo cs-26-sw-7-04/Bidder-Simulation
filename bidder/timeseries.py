@@ -1,17 +1,25 @@
 """Forward-only readers for the processed CSVs, so a file is never loaded into memory at once."""
-from __future__ import annotations
-import csv
-from collections import deque
-from datetime import datetime, timedelta, timezone
 
-HOUR = timedelta(hours=1)
+from __future__ import annotations
+
+import csv
+import datetime
+from collections import deque
+from collections.abc import Iterator
+from typing import Any, TextIO
+
+HOUR = datetime.timedelta(hours=1)
 TIMESTAMP_COLUMN = "timestamp_utc"
 
 
-def parse_utc(value: str) -> datetime:
-    # Parses ISO 8601 timestamps such as 2022-05-01T07:00:00Z; naive values are assumed to be UTC
-    ts = datetime.fromisoformat(value)
-    return ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
+def parse_utc(value: str) -> datetime.datetime:
+    """Parses a timestamp string into a timezone-aware UTC datetime. Naive datetimes are assumed to be UTC."""
+    ts = datetime.datetime.fromisoformat(value)
+    return (
+        ts.replace(tzinfo=datetime.UTC)
+        if ts.tzinfo is None
+        else ts.astimezone(datetime.UTC)
+    )
 
 
 def _convert(row: dict) -> dict:
@@ -38,35 +46,51 @@ class CsvTimeSeries:
     """
 
     def __init__(self, path: str):
-        self.path = path
+        self.path: str = path
+        self.file: TextIO
+        self.rows: Iterator[dict[str, Any]]
+        self.prev: dict[str, Any] | None = None
+        self.next: dict[str, Any] | None = None
+        self.after: dict[str, Any] | None = None
+
         self._open()
 
     def _open(self) -> None:
-        self.file = open(self.path, newline="")
+        """Opens the CSV file and initializes the row buffer."""
+        self.file = open(self.path, newline="", encoding="utf-8")
         self.rows = map(_convert, csv.DictReader(self.file))
         self.prev = None
         self.next = next(self.rows, None)
         self.after = next(self.rows, None)
 
     def close(self) -> None:
+        """Closes the CSV file."""
         self.file.close()
 
-    def first_timestamp(self) -> datetime:
-        with open(self.path, newline="") as f:
+    def first_timestamp(self) -> datetime.datetime:
+        """Returns the timestamp of the first row in the file, without advancing the cursor."""
+        with open(self.path, newline="", encoding="utf-8") as f:
             return parse_utc(next(csv.DictReader(f))[TIMESTAMP_COLUMN])
 
-    def row_after_closest(self, t: datetime) -> dict | None:
+    def row_after_closest(self, t: datetime.datetime) -> dict | None:
         """Finds the row closest to t and returns the row after it."""
         if self.prev is not None and t < self.prev[TIMESTAMP_COLUMN]:
             # Time went backwards, so start over from the top of the file
             self.close()
             self._open()
         while self.next is not None and self.next[TIMESTAMP_COLUMN] <= t:
-            self.prev, self.next, self.after = self.next, self.after, next(self.rows, None)
+            self.prev, self.next, self.after = (
+                self.next,
+                self.after,
+                next(self.rows, None),
+            )
 
         if self.next is None:
             return None  # t is past the end of the dataset
-        if self.prev is not None and t - self.prev[TIMESTAMP_COLUMN] <= self.next[TIMESTAMP_COLUMN] - t:
+        if (
+            self.prev is not None
+            and t - self.prev[TIMESTAMP_COLUMN] <= self.next[TIMESTAMP_COLUMN] - t
+        ):
             return self.next
         return self.after
 
@@ -86,30 +110,50 @@ class HourlySeries:
     timestamp, the generation schedule and forecasts already issued.
     """
 
+    file: TextIO
+    rows: Iterator[dict[str, Any]]
+    buffer: deque[dict[str, Any]]
+    exhausted: bool
+
     def __init__(self, path: str):
-        self.file = open(path, newline="")
+        self.path: str = path
+        self.file: TextIO
+        self.rows: Iterator[dict[str, Any]]
+        self.buffer: deque[dict[str, Any]]
+        self.exhausted: bool
+
+        self.file = open(path, newline="", encoding="utf-8")
         self.rows = map(_convert_hourly, csv.DictReader(self.file))
         self.buffer: deque[dict] = deque()
         self.exhausted = False
 
     def close(self) -> None:
+        """Closes the CSV file."""
         self.file.close()
 
-    def _fill(self, until: datetime) -> None:
-        while not self.exhausted and (not self.buffer or self.buffer[-1][TIMESTAMP_COLUMN] < until):
+    def _fill(self, until: datetime.datetime) -> None:
+        """Fills the buffer with rows up to `until`."""
+        while not self.exhausted and (
+            not self.buffer or self.buffer[-1][TIMESTAMP_COLUMN] < until
+        ):
             row = next(self.rows, None)
             if row is None:
                 self.exhausted = True
             else:
                 self.buffer.append(row)
 
-    def advance(self, now: datetime, observe) -> None:
+    def advance(self, now: datetime.datetime, observe) -> None:
+        """Advances the buffer to `now`, calling `observe` on any hours that have ended."""
         self._fill(now)
         while self.buffer and self.buffer[0][TIMESTAMP_COLUMN] + HOUR <= now:
             observe(self.buffer.popleft())
 
-    def ahead(self, now: datetime, hours: float) -> list[dict]:
+    def ahead(self, now: datetime.datetime, hours: float) -> list[dict]:
         """Rows from the hour containing `now` up to `hours` ahead."""
-        end = now + timedelta(hours=hours)
+        end = now + datetime.timedelta(hours=hours)
         self._fill(end)
-        return [r for r in self.buffer if r[TIMESTAMP_COLUMN] + HOUR > now and r[TIMESTAMP_COLUMN] < end]
+        return [
+            r
+            for r in self.buffer
+            if r[TIMESTAMP_COLUMN] + HOUR > now and r[TIMESTAMP_COLUMN] < end
+        ]
