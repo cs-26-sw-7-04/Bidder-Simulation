@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import combinations
+from math import comb
 from uuid import UUID
 
 from .api import BundleBid, TaskOffer
@@ -110,6 +110,8 @@ def make_bids(
     hw: Hardware,
     costs: CostModel,
     strategy: Strategy,
+    exact_limit: int = 50_000,
+    beam_width: int = 128,
 ) -> list[PricedBid]:
     """One bid per task combination that fits its deadlines.
 
@@ -117,22 +119,50 @@ def make_bids(
 
     VCG is combinatorial, and costs don't add up: a second task can push the first one's runtime out of a
     surplus window. So every combination up to `max_bundle_size` is priced on its own.
+
+    Combinations are built one task at a time, and only feasible ones are extended: run earliest deadline
+    first, adding a task never makes the others finish sooner, so a combination that misses a deadline (or
+    runs past the forecast) can't be fixed by adding more. When there are at most `exact_limit` combinations
+    every feasible one is priced. Above that (32 tasks with bundles of 8 is 15 million), each size only
+    extends the `beam_width` cheapest per task, which is what `select_bundles` keeps in the end anyway.
     """
     start = max(now, busy_until)
-    bids = []
-    for size in range(1, min(strategy.max_bundle_size, len(tasks)) + 1):
-        for combo in combinations(tasks, size):
-            ordered = sorted(
-                combo, key=lambda task: task.deadline
-            )  # Earliest deadline first
-            est = expected_cost(
-                ordered, start, timeline, hw, strategy.forecast_uncertainty
-            )
-            if est is None:
-                continue
-            true_cost = costs.cost(est.grid_kwh, est.finish - est.start)
-            price = costs.to_units(true_cost * (1 + strategy.bid_markup))
-            bids.append(PricedBid(tuple(task.task_id for task in ordered), price, est))
+    tasks = sorted(tasks, key=lambda task: task.deadline)  # Earliest deadline first, so index order is run order
+    max_size = min(strategy.max_bundle_size, len(tasks))
+    exhaustive = sum(comb(len(tasks), k) for k in range(1, max_size + 1)) <= exact_limit
+
+    def price(combo: tuple[int, ...]) -> PricedBid | None:
+        ordered = [tasks[i] for i in combo]
+        est = expected_cost(ordered, start, timeline, hw, strategy.forecast_uncertainty)
+        if est is None:
+            return None
+        true_cost = costs.cost(est.grid_kwh, est.finish - est.start)
+        units = costs.to_units(true_cost * (1 + strategy.bid_markup))
+        return PricedBid(tuple(task.task_id for task in ordered), units, est)
+
+    bids: list[PricedBid] = []
+    level = {(i,): bid for i in range(len(tasks)) if (bid := price((i,))) is not None}
+    for size in range(1, max_size + 1):
+        bids.extend(level.values())
+        if size == max_size or not level:
+            break
+        if exhaustive:
+            # Each combination is reached once, from its prefix, which has to be feasible itself
+            parents, extend = level, lambda combo: range(combo[-1] + 1, len(tasks))
+        else:
+            parents = dict(sorted(level.items(), key=lambda kv: kv[1].price / size)[:beam_width])
+            extend = lambda combo: (j for j in range(len(tasks)) if j not in combo)
+        tried: set[tuple[int, ...]] = set()
+        nxt: dict[tuple[int, ...], PricedBid] = {}
+        for combo in parents:
+            for j in extend(combo):
+                key = tuple(sorted((*combo, j)))
+                if key in tried:
+                    continue
+                tried.add(key)
+                if (bid := price(key)) is not None:
+                    nxt[key] = bid
+        level = nxt
     return bids
 
 

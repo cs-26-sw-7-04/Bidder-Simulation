@@ -53,3 +53,22 @@ def test_unknown_task_gives_no_bid():
     a = offer(10, 3600)
     bids = make_bids([a], T0, T0, timeline(), HW, COSTS, STRATEGY)
     assert combine_singles(bids, {a.task_id, uuid4()}) == (None, False)
+
+
+def test_infeasible_combinations_are_not_extended():
+    # a and b can't both meet their deadlines, so no bundle holding both is priced; c fits with either
+    a, b, c = offer(400, 450), offer(400, 500), offer(10, 3600)
+    strategy = Strategy(forecast_uncertainty=0.0, bid_markup=0.0, max_bundle_size=3)
+    bundles = {frozenset(bid.task_ids) for bid in make_bids([a, b, c], T0, T0, timeline(), HW, COSTS, strategy)}
+    ids = a.task_id, b.task_id, c.task_id
+    assert bundles == {frozenset(s) for s in ([ids[0]], [ids[1]], [ids[2]], [ids[0], ids[2]], [ids[1], ids[2]])}
+
+
+def test_large_auctions_use_a_bounded_beam():
+    # 30 tasks with bundles of 8 is ~8 million combinations; the beam prices a few thousand
+    tasks = [offer(5, 7000) for _ in range(30)]
+    strategy = Strategy(forecast_uncertainty=0.0, bid_markup=0.0, max_bundle_size=8)
+    bids = make_bids(tasks, T0, T0, timeline(), HW, COSTS, strategy, beam_width=16)
+    assert len(bids) <= 30 + 7 * 16 * 30
+    assert {len(bid.task_ids) for bid in bids} == set(range(1, 9))
+    assert sum(len(bid.task_ids) == 1 for bid in bids) == 30  # Every task keeps its single
