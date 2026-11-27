@@ -195,6 +195,34 @@ def missed_deadline(tasks: list[TaskOffer], start: datetime, hw: Hardware) -> bo
     return False
 
 
+def reschedule(
+    bid: PricedBid,
+    start: datetime,
+    offers: dict[UUID, TaskOffer] | None,
+    timeline: list[Slot] | None,
+    hw: Hardware,
+    uncertainty: float = 0.0,
+) -> tuple[PricedBid, bool]:
+    """Move a won bid to run from `start`, when it was priced to start earlier, and say whether it now misses a
+    deadline. The machine runs one job at a time, but a bidder prices every open auction against the same free
+    time, so winning several at once queues all but the first behind the others.
+
+    The tasks keep their order, the price stays what was asked (the house pays it), and the estimate is priced again
+    on the timeline the bid was priced against, keeping the combination's synergy. Past the end of that forecast, or
+    without the offers, the estimate is only moved in time."""
+    if start <= bid.estimate.start:
+        return bid, False
+    ordered = [offers[t] for t in bid.task_ids] if offers and all(t in offers for t in bid.task_ids) else None
+    late = missed_deadline(ordered, start, hw) if ordered else False
+    estimate = expected_cost(ordered, start, timeline, hw, uncertainty, check_deadlines=False) \
+        if ordered and timeline else None
+    if estimate is None:
+        estimate = replace(bid.estimate, start=start, finish=bid.estimate.finish + (start - bid.estimate.start))
+    else:
+        estimate = replace(estimate, cost_factor=bid.estimate.cost_factor)
+    return replace(bid, estimate=estimate), late
+
+
 def combine_singles(
     bids: list[PricedBid],
     task_ids: set[UUID],

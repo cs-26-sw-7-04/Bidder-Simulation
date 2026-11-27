@@ -10,7 +10,7 @@ from bidder.config import CostModel, Hardware, Strategy
 from bidder.eventlog import emit
 from bidder.forecasting import SiteForecaster, Slot
 from bidder.ledger import Ledger
-from bidder.pricing import PricedBid, combine_singles, make_bids, select_bundles
+from bidder.pricing import PricedBid, combine_singles, make_bids, reschedule, select_bundles
 from bidder.timeseries import CsvTimeSeries, HourlySeries
 
 
@@ -143,10 +143,21 @@ def award_new_assignments(house: AuctionHouse, now: datetime, my_bids: dict[UUID
 
     The house returns one assignment per auction, with the total payment for all its tasks. Bids on auctions closed
     for a day without an award are forgotten: those auctions were lost.
+
+    The machine runs one job at a time. Every open auction is priced against the same free time, so a job won
+    alongside others is queued behind them (see `reschedule`): new wins are taken on earliest deadline first, each
+    starting when the work already committed is done, and never before now (a win is only known once it is seen).
+    The award event keeps the cost as bid (`true_cost`) and adds the cost as scheduled (`scheduled_cost`), so the
+    analysis can tell the cost of queueing from forecast error.
     """
-    for assignment in house.my_assignments(now):
-        if assignment.auction_id in seen:
-            continue
+    new = [a for a in house.my_assignments(now) if a.auction_id not in seen]
+
+    def earliest_deadline(assignment) -> datetime:
+        placed = my_bids.get(assignment.auction_id)
+        offers = placed.offers if placed else {}
+        return min((offers[t].deadline for t in assignment.award.task_ids if t in offers), default=datetime.max.replace(tzinfo=UTC))
+
+    for assignment in sorted(new, key=earliest_deadline):
         seen.add(assignment.auction_id)
         task_ids = set(assignment.award.task_ids)
         payment = assignment.award.payment
@@ -164,10 +175,18 @@ def award_new_assignments(house: AuctionHouse, now: datetime, my_bids: dict[UUID
         if bid is None:
             print("    No bid of ours matches the tasks won, so they are not scheduled")
             continue
-        ledger.award(bid, payment)
+        start = max(bid.estimate.start, ledger.busy_until, now)
+        scheduled, queued_late = reschedule(bid, start, placed.offers if placed else None,
+                                            placed.timeline if placed else None, hw, strategy.forecast_uncertainty)
+        if scheduled is not bid:
+            print(f"    Queued {start - bid.estimate.start} behind the jobs already won"
+                  + (", which misses a deadline" if queued_late else ""))
+        ledger.award(scheduled, payment)
         emit("award", auction_id=assignment.auction_id, tasks=bid.task_ids, payment=payment, ask=bid.price,
-             true_cost=bid.true_cost_units(costs), sim_start=bid.estimate.start, sim_finish=bid.estimate.finish,
-             combined=combined, deadline_miss=late)
+             true_cost=bid.true_cost_units(costs), scheduled_cost=scheduled.true_cost_units(costs),
+             delay_s=(scheduled.estimate.start - bid.estimate.start).total_seconds(),
+             sim_start=scheduled.estimate.start, sim_finish=scheduled.estimate.finish,
+             combined=combined, deadline_miss=late or queued_late)
     for auction_id in [a for a, placed in my_bids.items() if placed.closes_at + timedelta(days=1) < now]:
         del my_bids[auction_id]
 
