@@ -8,7 +8,7 @@ energy imported from the grid counts), plus an operational cost per minute of ru
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from math import comb
 from uuid import UUID
@@ -32,6 +32,7 @@ class Estimate:
     grid_kwh: float  # Expected share of the energy that has to be imported. This is the cost
     start: datetime
     finish: datetime
+    cost_factor: float = 1.0  # The combination's synergy (see `CostModel.synergy`); 1 when not priced together
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,7 @@ class PricedBid:
     def true_cost_units(self, costs: CostModel) -> float:
         """The expected cost without markup, in auction price units: what the bundle is really worth to ask."""
         e = self.estimate
-        return costs.cost(e.grid_kwh, e.finish - e.start)
+        return costs.cost(e.grid_kwh, e.finish - e.start) * e.cost_factor
 
     def to_dict(self) -> dict:
         """Convert to a dict for JSON serialization, with the estimate broken out."""
@@ -136,9 +137,10 @@ def make_bids(
         est = expected_cost(ordered, start, timeline, hw, strategy.forecast_uncertainty)
         if est is None:
             return None
-        true_cost = costs.cost(est.grid_kwh, est.finish - est.start)
-        units = costs.to_units(true_cost * (1 + strategy.bid_markup))
-        return PricedBid(tuple(task.task_id for task in ordered), units, est)
+        est = replace(est, cost_factor=costs.synergy(task.task_id for task in ordered))
+        bid = PricedBid(tuple(task.task_id for task in ordered), 0, est)
+        units = costs.to_units(bid.true_cost_units(costs) * (1 + strategy.bid_markup))
+        return replace(bid, price=units)
 
     bids: list[PricedBid] = []
     level = {(i,): bid for i in range(len(tasks)) if (bid := price((i,))) is not None}

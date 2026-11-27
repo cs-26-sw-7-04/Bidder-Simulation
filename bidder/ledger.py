@@ -20,6 +20,7 @@ class Job:
     expected_cost: float  # Auction price units
     energy_kwh: float = 0.0
     grid_kwh: float = 0.0
+    cost_factor: float = 1.0  # The combination's synergy, as priced (see `CostModel.synergy`)
 
 
 @dataclass
@@ -36,7 +37,8 @@ class Ledger:
 
     def award(self, bid: PricedBid, payment: int) -> None:
         est = bid.estimate
-        self.jobs.append(Job(bid.task_ids, est.start, est.finish, payment, bid.true_cost_units(self.costs)))
+        self.jobs.append(Job(bid.task_ids, est.start, est.finish, payment, bid.true_cost_units(self.costs),
+                             cost_factor=est.cost_factor))
         self.busy_until = max(self.busy_until, est.finish)
 
     def account(self, start: datetime, end: datetime, row: dict | None) -> None:
@@ -52,8 +54,9 @@ class Ledger:
             job.grid_kwh += grid_import(energy, surplus_kw * dt_h)
 
     def realised_cost(self, job: Job) -> float:
-        """What the job actually cost, in auction price units: the measured grid import plus the operational cost."""
-        return self.costs.cost(job.grid_kwh, job.finish - job.start)
+        """What the job actually cost, in auction price units: the measured grid import plus the operational cost,
+        with the same synergy it was priced with."""
+        return self.costs.cost(job.grid_kwh, job.finish - job.start) * job.cost_factor
 
     def finish_jobs(self, now: datetime) -> list[Job]:
         """Settle the jobs that are done by `now` and return them, so their results can be reported."""

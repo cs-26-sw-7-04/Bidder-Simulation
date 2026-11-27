@@ -33,6 +33,9 @@ def main(argv: list[str] | None = None) -> int:
     ap_run_data.add_argument("--forecast-uncertainty", type=float, default=0.1, help="Relative error of forecast generation per hour of lead")
     ap_run_data.add_argument("--bid-markup", type=float, default=0, help="Markup on the true cost (0 = truthful, the dominant strategy under VCG)")
     ap_run_data.add_argument("--max-bundle-size", type=int, default=3, help="Largest task combination to bid on")
+    ap_run_data.add_argument("--bundle-synergy", type=float, default=0, help="Largest share of a combination's true cost saved by running it as one job (0 = costs add up). Drawn per combination, and bid truthfully")
+    ap_run_data.add_argument("--synergy-share", type=float, default=1, help="Share of combinations that have a synergy at all")
+    ap_run_data.add_argument("--synergy-seed", type=str, default=None, help="Seed for which combinations have a synergy, and how much (default: the API key, so each bidder differs)")
     ap_run_data.add_argument("--horizon-hours", type=float, default=12, help="Hours of forecast to bid against")
     ap_run_data.add_argument("--tick-seconds", type=float, default=60, help="Simulated seconds per step (the data is 1-minute). Use a short tick, e.g. 5, with the real house")
     ap_run_data.add_argument("--warmup-hours", type=float, default=168, help="Hours of history to learn from before the default start")
@@ -63,7 +66,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Running data simulation with dataset: {args.dataset}, auction house: {host}, tick: {args.tick_seconds}s")
         start_time = parse_utc(args.start_time) if args.start_time else None
         hw = Hardware(args.compute_power, args.compute_efficiency, args.compute_max_power, args.compute_idle_power)
-        costs = CostModel(args.price_unit, args.operational_cost)
+        costs = CostModel(args.price_unit, args.operational_cost, args.bundle_synergy, args.synergy_share,
+                          args.synergy_seed if args.synergy_seed is not None else (args.api_key or ""))
         strategy = Strategy(args.forecast_uncertainty, args.bid_markup, args.max_bundle_size)
         house = HttpAuctionHouse(host, args.api_key)
         data_simulator.data_simulator_start(args.dataset, house, args.speed, start_time, hw, costs, strategy,

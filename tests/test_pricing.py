@@ -72,3 +72,25 @@ def test_large_auctions_use_a_bounded_beam():
     assert len(bids) <= 30 + 7 * 16 * 30
     assert {len(bid.task_ids) for bid in bids} == set(range(1, 9))
     assert sum(len(bid.task_ids) == 1 for bid in bids) == 30  # Every task keeps its single
+
+
+def test_bundle_synergy_prices_combinations_below_the_sum_of_singles():
+    costs = CostModel(operational_cost_per_min=60, bundle_synergy=0.5, synergy_seed="bob-key")
+    a, b = offer(60, 3600), offer(60, 3600)  # 1 minute each, on free surplus: 60 units each
+    bids = {frozenset(bid.task_ids): bid for bid in make_bids([a, b], T0, T0, timeline(), HW, costs,
+                                                              Strategy(0.0, 0.0, max_bundle_size=2))}
+    single, pair = bids[frozenset([a.task_id])], bids[frozenset([a.task_id, b.task_id])]
+    factor = costs.synergy([b.task_id, a.task_id])
+    assert single.estimate.cost_factor == 1 and single.price == 60
+    assert 0.5 <= factor < 1 and pair.estimate.cost_factor == factor
+    assert pair.true_cost_units(costs) == 120 * factor and pair.price == CostModel.to_units(120 * factor)
+
+
+def test_bundle_synergy_is_seeded_per_bidder_and_combination():
+    ids = [uuid4() for _ in range(3)]
+    bob, carol = (CostModel(bundle_synergy=0.3, synergy_seed=s) for s in ("bob-key", "carol-key"))
+    assert bob.synergy(ids) == bob.synergy(reversed(ids))  # the combination, not the order
+    assert bob.synergy(ids) != carol.synergy(ids)
+    assert CostModel().synergy(ids) == 1  # off by default: costs add up
+    none = CostModel(bundle_synergy=0.3, synergy_share=0.0, synergy_seed="bob-key")
+    assert none.synergy(ids) == 1

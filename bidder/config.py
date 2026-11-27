@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import math
+import random
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -40,10 +42,27 @@ class CostModel:
     """
     kwh_per_unit: float = 1 / 300_000    # kWh of grid energy per unit of the auction's integer prices
     operational_cost_per_min: float = 0  # Auction price units per minute of runtime, for costs that aren't electricity
+    bundle_synergy: float = 0.0          # Largest share of a combination's cost saved by running it as one job
+    synergy_share: float = 1.0           # Share of combinations that have a synergy at all
+    synergy_seed: str = ""               # Which combinations, and by how much; give each bidder its own
 
     def cost(self, grid_kwh: float, runtime: timedelta) -> float:
         """The cost of importing `grid_kwh` and running for `runtime`, in auction price units (not rounded)."""
         return grid_kwh / self.kwh_per_unit + self.operational_cost_per_min * runtime / MINUTE
+
+    def synergy(self, task_ids: Iterable[object]) -> float:
+        """The factor on the cost of running `task_ids` as one job: 1 for a single task, else 1 - d, with d drawn
+        uniformly from [0, bundle_synergy] for a `synergy_share` of the combinations (shared setup, a warm cache,
+        one image pull, inputs that overlap). Seeded by the bidder and the combination, so the same combination
+        always gets the same factor, at bid time and when the job is settled. The bid prices it in, so it stays
+        truthful: an award of tasks never priced together (see `combine_singles`) gets no synergy."""
+        ids = sorted(map(str, task_ids))
+        if len(ids) < 2 or self.bundle_synergy <= 0:
+            return 1.0
+        rng = random.Random(f"{self.synergy_seed}:{','.join(ids)}")
+        if rng.random() >= self.synergy_share:
+            return 1.0
+        return 1.0 - rng.uniform(0.0, self.bundle_synergy)
 
     @staticmethod
     def to_units(cost: float) -> int:
